@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caliper3D</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 20 20%27%3E%3Cpath d=%27M3 3v14h3V8h6V3zM9 11v6h8v-3h-5v-3z%27 fill=%27%23ffb224%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/build/three.module.js",
+    "three/addons/": "./vendor/three/examples/jsm/",
+    "three-mesh-bvh": "./vendor/three-mesh-bvh/build/index.module.js"
+  }
+}
+</script>
+</head>
+<body class="mode-3d">
+<div id="app">
+  <header id="topbar">
+    <div class="brand"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 3v14h3V8h6V3zM9 11v6h8v-3h-5v-3z" fill="currentColor"/></svg>Caliper3D</div>
+
+    <div class="seg" id="mode" role="tablist" aria-label="Mode">
+      <button data-mode="3d" class="on" title="Measure an STL or STEP model">3D model</button><button data-mode="2d" title="Measure on a photo or drawing">2D picture</button>
+    </div>
+
+    <div class="group only-3d" id="tools" role="toolbar" aria-label="Measure">
+      <span class="group-label">Measure</span>
+      <button data-tool="distance" title="Distance between two points (D)">Distance<kbd>D</kbd></button>
+      <button data-tool="angle" title="Angle from three points: arm, corner, arm (A)">Angle<kbd>A</kbd></button>
+      <button data-tool="circle" title="Diameter from three points on a rim (C)">Circle<kbd>C</kbd></button>
+      <button data-tool="face" title="Click a face: size and area of a flat face, diameter of a hole or cylinder (F)">Face / Hole<kbd>F</kbd></button>
+      <button data-tool="gap" title="Click two faces: distance between parallel faces, hole spacing, angles (G)">Face to face<kbd>G</kbd></button>
+      <button data-tool="thick" title="Wall thickness straight through the material at a point (T)">Thickness<kbd>T</kbd></button>
+    </div>
+
+    <div class="group only-3d" role="toolbar" aria-label="View">
+      <span class="group-label">View</span>
+      <button data-view="iso" title="Isometric (0)">Iso</button>
+      <button data-view="front" title="Front (1)">Front</button>
+      <button data-view="right" title="Right (3)">Right</button>
+      <button data-view="top" title="Top (7)">Top</button>
+      <select id="more-views" title="More views" aria-label="More views">
+        <option value="">More…</option>
+        <option value="back">Back</option>
+        <option value="left">Left</option>
+        <option value="bottom">Bottom</option>
+      </select>
+      <button id="fit" title="Zoom to fit (Z)">Fit</button>
+    </div>
+
+    <div class="group only-2d" id="tools2d" role="toolbar" aria-label="Picture tools">
+      <span class="group-label">Calibrate</span>
+      <button data-tool2="scale" title="Flat, straight-on picture: draw along something whose real size you know, then type its length (K)">Known length<kbd>K</kbd></button>
+      <button data-tool2="rect" title="Picture taken at an angle: click the 4 corners of a real rectangle and type its width x height. Perspective is corrected (R)">Angled photo<kbd>R</kbd></button>
+      <span class="group-label gap">Measure</span>
+      <button data-tool2="line" title="Distance between two points, measured from the calibrated picture (L). Shift keeps it straight">Line<kbd>L</kbd></button>
+      <button data-tool2="dim" title="Pick two points and type the size yourself. Needs no calibration (D)">Write size<kbd>D</kbd></button>
+      <button data-tool2="angle" title="Angle from three points (A)">Angle<kbd>A</kbd></button>
+      <span class="group-label gap">Mark up</span>
+      <button data-tool2="pen" title="Freehand scribble (P)">Scribble<kbd>P</kbd></button>
+      <button data-tool2="text" title="Type a note or dimension onto the picture (T)">Note<kbd>T</kbd></button>
+      <button id="fit2d" title="Fit picture to the window (Z)">Fit</button>
+    </div>
+    <span class="spacer"></span>
+    <button id="help-btn" title="Show or hide the help (H or ?)">Help<kbd>H</kbd></button>
+  </header>
+
+  <aside id="left">
+    <section>
+      <h2>Open</h2>
+      <div class="row">
+        <button id="open-btn" class="primary">Choose file…</button>
+        <button id="sample-btn" title="Open a small example part: a 60 x 40 x 10 mm plate with a 12 mm hole">Sample</button>
+        <input id="file-input" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep,.png,.jpg,.jpeg,.webp,.gif,.bmp" hidden>
+      </div>
+      <form id="path-form" class="row">
+        <input id="path-input" type="text" spellcheck="false" autocomplete="off" placeholder="Paste a file or folder path" aria-label="File or folder path">
+        <button type="submit" title="Go">Go</button>
+      </form>
+      <p id="static-note" class="muted">Files open in your browser and are never uploaded. Use Choose file, drop a file on the view, or paste a picture.</p>
+      <div id="crumbs"></div>
+      <ul id="files" aria-label="Files"></ul>
+    </section>
+    <section id="info-section" class="only-3d" hidden>
+      <h2>Model</h2>
+      <dl id="info"></dl>
+    </section>
+  </aside>
+
+  <main id="viewport">
+    <canvas id="gl" class="only-3d"></canvas>
+    <svg id="overlay" class="only-3d" aria-hidden="true"></svg>
+    <canvas id="img" class="only-2d"></canvas>
+    <div id="hint"></div>
+
+    <div id="align" class="floatbar only-3d" hidden role="toolbar" aria-label="Distance direction">
+      <span class="group-label">Measure</span>
+      <button data-align="free" class="on" title="Straight line between the two points">Point to point</button>
+      <button data-align="x" title="Only the distance along X">Along X</button>
+      <button data-align="y" title="Only the distance along Y">Along Y</button>
+      <button data-align="z" title="Only the distance along Z">Along Z</button>
+      <button data-align="perp" title="Click a reference edge, then a point or another edge: the distance square to the first edge. Use this for the gap between two edges">Square to an edge</button>
+      <button data-align="par" title="Click a reference edge, then a point: the distance measured along that edge">Along an edge</button>
+    </div>
+
+    <div id="display" class="floatbar only-3d" role="toolbar" aria-label="Display">
+      <button id="t-rgrid" class="toggle" title="Ruler grid over the part, numbered from its corner (R). Best with Ortho">Ruler grid</button>
+      <select id="grid-step" title="Ruler grid spacing" aria-label="Ruler grid spacing">
+        <option value="0">auto</option><option>0.5</option><option>1</option><option>2</option><option>5</option><option>10</option><option>20</option><option>25</option><option>50</option><option>100</option>
+      </select>
+      <button id="t-dims" class="toggle" title="Overall size box with X, Y, Z dimensions (B)">Size box</button>
+      <span class="sep"></span>
+      <button id="t-ortho" class="toggle" title="Orthographic / perspective (O)">Ortho</button>
+      <button id="t-edges" class="toggle on" title="Show sharp edges (E)">Edges</button>
+      <button id="t-wire" class="toggle" title="Wireframe (W)">Wire</button>
+      <button id="t-xray" class="toggle" title="See-through (X)">X-ray</button>
+      <button id="t-snap" class="toggle on" title="Snap to corners and edges (S)">Snap</button>
+    </div>
+
+    <div id="empty" class="empty only-3d">
+      <div class="empty-card">
+        <strong>Drop an STL or STEP file here</strong>
+        <span>or pick one from the list on the left</span>
+      </div>
+    </div>
+    <div id="empty2d" class="empty only-2d">
+      <div class="empty-card">
+        <strong>Drop a photo, scan or drawing here</strong>
+        <span>or paste a screenshot, or pick a picture from the list on the left</span>
+      </div>
+    </div>
+    <div id="img-ask" hidden><input type="text" spellcheck="false" autocomplete="off" aria-label="Value"><span>Enter ↵</span></div>
+    <div id="busy" hidden><span class="spinner"></span><span id="busy-text">Loading…</span></div>
+    <div id="toast" hidden></div>
+  </main>
+
+  <aside id="right">
+    <section class="grow only-3d">
+      <h2>Measurements
+        <span class="h-actions">
+          <button id="copy-all" title="Copy all measurements as text">Copy</button>
+          <button id="clear-all" title="Remove all measurements">Clear</button>
+        </span>
+      </h2>
+      <ul id="mlist" class="mlist"></ul>
+      <p id="mlist-empty" class="muted">Pick a tool above, then click on the model. Clicks snap to corners and sharp edges.</p>
+    </section>
+    <section class="only-3d" id="steps">
+      <h2>Brief for a box or add-on <span class="h-actions"><button id="steps-help" title="Open the step-by-step guide">How?</button></span></h2>
+      <ol class="steps">
+        <li><b>Set the zero point</b>
+          <div class="row"><button id="origin-min" title="Use the lowest left-front corner of the part as 0, 0, 0">Use part corner</button><button data-tool="origin" title="Click a point on the part to be 0, 0, 0 (N)">Pick a point</button><button id="origin-reset" title="Back to the file's own zero">Reset</button></div></li>
+        <li><b>Mounting holes</b>
+          <div class="row"><button id="find-holes" title="Scan the part and group every round hole by size">Find holes</button></div>
+          <div id="holes-out"></div></li>
+        <li><b>Openings for ports</b>
+          <div class="row"><button data-tool="opening" title="Look straight at a side and drag a box around each connector (M)">Mark an opening</button></div></li>
+        <li><b>Say what you want</b>
+          <textarea id="notes3d" rows="3" placeholder="e.g. Two-part box, 2 mm walls, 1.5 mm clearance, screw posts under the 4 mounting holes, openings for the named ports, room for a 30 mm fan on top" aria-label="Requirements and notes"></textarea></li>
+        <li><b>Export</b>
+          <div class="row"><button id="brief3d" class="primary" title="All sizes, holes, openings, named measurements and notes as text to paste to an AI">Brief for AI…</button><button id="view-sheet" title="One picture with top, front, right, bottom, back and left views and overall sizes">Save 6 views</button><button id="view-png" title="Save just the current view with its dimensions">This view</button></div></li>
+      </ol>
+    </section>
+    <section class="only-3d">
+      <h2>Section cut</h2>
+      <div class="row">
+        <label class="check"><input id="clip-on" type="checkbox"> On</label>
+        <div class="seg" id="clip-axis">
+          <button data-axis="0" class="on">X</button><button data-axis="1">Y</button><button data-axis="2">Z</button>
+        </div>
+        <label class="check"><input id="clip-flip" type="checkbox"> Flip</label>
+      </div>
+      <input id="clip-pos" type="range" min="0" max="1000" value="500" aria-label="Section position">
+      <div id="clip-read" class="muted mono"></div>
+    </section>
+    <section class="only-3d">
+      <h2>Units</h2>
+      <div class="row">
+        <label>File is in
+          <select id="unit-model"><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">inch</option></select>
+        </label>
+        <label>Show
+          <select id="unit-show"><option value="mm">mm</option><option value="cm">cm</option><option value="in">inch</option></select>
+        </label>
+        <label>Decimals
+          <select id="unit-prec"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+        </label>
+      </div>
+    </section>
+
+    <section class="only-2d">
+      <h2>Calibration <span class="h-actions"><button id="cal-reset" title="Forget the scale and perspective">Reset</button></span></h2>
+      <p id="cal-status" class="muted"></p>
+      <div class="row">
+        <label>Units
+          <select id="img-unit"><option>mm</option><option>cm</option><option>m</option><option>in</option><option>ft</option></select>
+        </label>
+        <label>Decimals
+          <select id="img-prec"><option>0</option><option>1</option><option selected>2</option><option>3</option></select>
+        </label>
+      </div>
+    </section>
+    <section class="grow only-2d">
+      <h2>On the picture
+        <span class="h-actions">
+          <button id="img-export" title="Save the marked-up picture: the picture with everything drawn on it">Save PNG</button>
+          <button id="img-copy" title="Copy all measurements as text">Copy</button>
+          <button id="img-clear" title="Remove all lines and notes">Clear</button>
+        </span>
+      </h2>
+      <ul id="ilist" class="mlist"></ul>
+      <p id="ilist-empty" class="muted">Double-click any line to type what it really measures: it becomes a known length and every other line updates.</p>
+    </section>
+    <section class="only-2d">
+      <h2>Hand-off to AI</h2>
+      <textarea id="img-notes" rows="3" placeholder="Requirements and notes, e.g. this is the top view; box needs 2 mm clearance and a slot for the cable" aria-label="Requirements and notes"></textarea>
+      <button id="img-brief" class="primary wide" title="All dimensions, names and notes as text you can paste to an AI">Brief for AI…</button>
+    </section>
+  </aside>
+
+  <footer id="status">
+    <span id="st-pos" class="mono"></span>
+    <span id="st-snap"></span>
+    <span class="spacer"></span>
+    <span id="st-grid" class="mono only-3d"></span>
+    <span class="muted only-3d">Drag: rotate · Right-drag: pan · Wheel: zoom · Esc: cancel</span>
+    <span class="muted only-2d">Drag: pan · Wheel: zoom · Ctrl/⌘+Z: undo · Esc: cancel</span>
+  </footer>
+</div>
+<dialog id="brief" aria-label="Brief for AI">
+  <header><strong>Brief for AI</strong><span class="muted">Paste this into the chat and attach the saved picture(s). You can edit it here first.</span></header>
+  <textarea id="brief-text" spellcheck="false" aria-label="Brief text"></textarea>
+  <footer>
+    <span id="brief-msg" class="muted"></span><span class="spacer"></span>
+    <button id="brief-pic" title="Save the picture to attach: the 6-view sheet (3D) or the marked-up picture (2D)">Save picture</button>
+    <button id="brief-save">Download .md</button>
+    <button id="brief-copy" class="on">Copy text</button>
+    <button id="brief-close">Close</button>
+  </footer>
+</dialog>
+<aside id="help" hidden aria-label="Help">
+  <header>
+    <strong>Help</strong>
+    <input id="help-search" type="text" placeholder="Search, e.g. hole, grid, shift" spellcheck="false" autocomplete="off" aria-label="Search help">
+    <button id="help-close" title="Close (Esc)" aria-label="Close help">×</button>
+  </header>
+  <nav id="help-nav">
+    <a href="#" data-go="h-ai">Box brief: start here</a><a href="#" data-go="h-open">Open</a><a href="#" data-go="h-3d">3D view</a><a href="#" data-go="h-measure">3D measure</a><a href="#" data-go="h-align">Straight distances</a><a href="#" data-go="h-display">Grid &amp; display</a><a href="#" data-go="h-2d">2D picture</a><a href="#" data-go="h-keys">All keys</a>
+  </nav>
+  <div id="help-body">
+    <p id="help-none" class="muted" hidden>Nothing matches that search.</p>
+
+    <section id="h-open"><h3>Opening files</h3>
+      <ul>
+        <li><b>File list</b> (left): click a folder to enter it, a file to open it. <code>..</code> goes up. Click a part of the path above the list to jump there.</li>
+        <li><b>Path box</b>: paste a file or folder path and press Enter. <code>~</code> works for your home folder.</li>
+        <li><b>Choose file…</b>, or <b>drag a file</b> onto the view.</li>
+        <li><b>Paste</b> (⌘V / Ctrl+V) a screenshot or copied picture to open it in 2D.</li>
+        <li>From the terminal: <code>node server.js ~/path/to/part.step</code> opens a file directly.</li>
+        <li>Models: STL, STEP (.step .stp), IGES, BREP. Pictures: PNG, JPG, WebP, GIF, BMP.</li>
+        <li>STL files have no units. If sizes look wrong, set <b>Units → File is in</b> on the right. STEP is always converted to mm.</li>
+      </ul>
+    </section>
+
+    <section id="h-3d"><h3>3D: moving around</h3>
+      <table>
+        <tr><td>Rotate</td><td>drag</td></tr>
+        <tr><td>Pan</td><td>right-drag or middle-drag</td></tr>
+        <tr><td>Zoom</td><td>wheel (zooms towards the cursor)</td></tr>
+        <tr><td>Fit to window</td><td><kbd>Z</kbd> or <b>Fit</b></td></tr>
+        <tr><td>Iso / Front / Right / Top</td><td><kbd>0</kbd> <kbd>1</kbd> <kbd>3</kbd> <kbd>7</kbd></td></tr>
+        <tr><td>Back / Left / Bottom</td><td><b>More…</b> menu</td></tr>
+      </table>
+      <p>Z is up. The small X Y Z arrows bottom-left show which way you are looking. The <b>Model</b> box (left) lists overall size, surface area, volume, and whether the mesh is watertight.</p>
+    </section>
+
+    <section id="h-measure"><h3>3D: measuring tools</h3>
+      <p>Pick a tool, then click on the model. The tool stays active for more measurements; <kbd>Esc</kbd> cancels the current one, <kbd>Esc</kbd> again leaves the tool.</p>
+      <table>
+        <tr><td><b>Distance</b> <kbd>D</kbd></td><td>2 points. Gives the length and ΔX, ΔY, ΔZ. See “Straight distances” for locking the direction.</td></tr>
+        <tr><td><b>Angle</b> <kbd>A</kbd></td><td>3 points: first arm, the corner, second arm. Gives the angle, both arm lengths and the end-to-end distance.</td></tr>
+        <tr><td><b>Circle</b> <kbd>C</kbd></td><td>3 points on a rim. Gives diameter, radius and centre. Use it for coarse holes the Face tool does not recognise.</td></tr>
+        <tr><td><b>Face / Hole</b> <kbd>F</kbd></td><td>1 click. Flat face: length × width and area. Hole or cylinder: diameter and depth. Fillet: radius and arc. Hover to preview before clicking.</td></tr>
+        <tr><td><b>Face to face</b> <kbd>G</kbd></td><td>2 faces. Parallel faces: the gap. Two holes: centre spacing and edge-to-edge. Hole and face: axis to face and hole edge to face. Otherwise the angle.</td></tr>
+        <tr><td><b>Thickness</b> <kbd>T</kbd></td><td>1 click on a wall. Measures straight through the material to the other side.</td></tr>
+        <tr><td><b>Origin</b> <kbd>N</kbd></td><td>1 click, usually on a corner. All positions (status bar, hole centres, the brief) are then measured from that point. Axes stay as in the file. <b>Reset origin</b> undoes it.</td></tr>
+      </table>
+      <ul>
+        <li><b>Snapping</b>: clicks jump to corners (square marker) and sharp edges (diamond); a circle means a free point on the surface. <kbd>S</kbd> turns snapping off and on.</li>
+        <li><b>Results list</b> (right): click a result to highlight it on the model, × or <kbd>Delete</kbd> removes it, <b>Copy</b> puts all results on the clipboard, <b>Clear</b> removes all.</li>
+        <li>Cones, spheres and free-form surfaces are not recognised as shapes; the Face tool reports them as small flat facets. Use the point tools there.</li>
+      </ul>
+    </section>
+
+    <section id="h-align"><h3>3D: straight (aligned) distances</h3>
+      <p>With <b>Distance</b> active, the bar under the hint sets how the distance is taken:</p>
+      <table>
+        <tr><td><b>Point to point</b></td><td>The direct line between the two clicks.</td></tr>
+        <tr><td><b>Along X / Y / Z</b></td><td>Only the distance in that direction. The second click can be anywhere; a dashed line shows where it was projected from.</td></tr>
+        <tr><td><b>Square to an edge</b></td><td>Click a reference edge, then a point or another edge. Gives the perpendicular gap. Best for the distance between two parallel edges, also on parts that are tilted.</td></tr>
+        <tr><td><b>Along an edge</b></td><td>Click a reference edge, then a point. Measured in the direction of that edge.</td></tr>
+      </table>
+      <p>For the two edge modes the first click must land on a sharp edge (diamond marker). For the gap between two flat faces, <b>Face to face</b> is quicker.</p>
+    </section>
+
+    <section id="h-display"><h3>3D: grid, size box and display</h3>
+      <p>These are in the bar at the bottom-right of the view.</p>
+      <table>
+        <tr><td><b>Ruler grid</b> <kbd>R</kbd></td><td>Graph paper over the part on the main plane facing you, numbered from the part's corner. Choose the spacing in the box next to it. Turn on <b>Ortho</b> and use Front / Right / Top to read sizes accurately.</td></tr>
+        <tr><td><b>Size box</b> <kbd>B</kbd></td><td>Box around the part with overall X, Y, Z sizes.</td></tr>
+        <tr><td><b>Ortho</b> <kbd>O</kbd></td><td>Flat (no perspective) view, as in a drawing.</td></tr>
+        <tr><td><b>Edges</b> <kbd>E</kbd></td><td>Dark lines on sharp edges.</td></tr>
+        <tr><td><b>Wire</b> <kbd>W</kbd></td><td>Wireframe: shows the triangles.</td></tr>
+        <tr><td><b>X-ray</b> <kbd>X</kbd></td><td>See-through model.</td></tr>
+        <tr><td><b>Snap</b> <kbd>S</kbd></td><td>Snap clicks to corners and edges.</td></tr>
+      </table>
+      <ul>
+        <li><b>Section cut</b> (right panel): tick <b>On</b>, choose X, Y or Z, drag the slider. <b>Flip</b> keeps the other half. The inside shows in a reddish colour, and you can measure on inner walls.</li>
+        <li><b>Units</b> (right panel): what the file is in, what to show (mm, cm, inch), and decimals.</li>
+        <li>The grey grid under the part is only a floor; its spacing is shown bottom-right in the status bar.</li>
+      </ul>
+    </section>
+
+    <section id="h-ai"><h3>Making a brief for a box or add-on (start here)</h3>
+      <p>You do not need to measure everything. An AI needs five things, and the numbered panel on the right walks through them. Ignore the other tools until you need a specific extra size.</p>
+      <ul>
+        <li><b>1 · Zero point.</b> Press <b>Use part corner</b>. Every position is now measured from the part's lowest left-front corner instead of wherever the file put zero.</li>
+        <li><b>2 · Mounting holes.</b> Press <b>Find holes</b>. Holes are grouped by size (e.g. “⌀ 2.70 mm × 4”). Press <b>Add</b> only on the group that is the mounting holes. Ignore the many tiny ones.</li>
+        <li><b>3 · Openings.</b> Press <b>Mark an opening</b> (<kbd>M</kbd>). The view turns flat and straight-on. Drag a box around a connector, then type its name in the list (“USB-C power”). Use Front / Right / Top / More… to move to another side and repeat. Wheel zooms and right-drag pans while marking.</li>
+        <li><b>4 · Say what you want.</b> Write the box requirements in plain words: wall thickness, clearance, lid, screw posts, extra parts that must fit (give their sizes).</li>
+        <li><b>5 · Export.</b> <b>Brief for AI…</b> gives the text; <b>Save 6 views</b> gives one picture with all sides and overall sizes. Paste the text and attach the picture.</li>
+      </ul>
+      <p><b>Extra sizes</b>: for anything the steps miss (height of the tallest part, how far a connector sticks out), take one measurement with Distance or Face to face and name it. Named measurements go into the brief.</p>
+      <ul>
+        <li><b>Names</b>: type in the “name it” box under any result. Unnamed measurements still export, but named ones are what the AI can act on. Delete clutter with ×.</li>
+        <li><b>Pictures</b> (2D): <b>Write size</b> (<kbd>D</kbd>) lets you pick two points on a photo and type the size you measured on the real object; no calibration needed. The 2D panel has its own <b>Brief for AI…</b> and <b>Save PNG</b>.</li>
+        <li><b>Your work is kept</b> in this browser per file and returns when you reopen the same file.</li>
+      </ul>
+    </section>
+
+    <section id="h-2d"><h3>2D picture: measuring on a photo or drawing</h3>
+      <p>Switch with <b>2D picture</b> at the top, or just open a picture. Set the scale first, then measure.</p>
+      <table>
+        <tr><td><b>Known length</b> <kbd>K</kbd></td><td>For a flat, straight-on picture. Click both ends of something whose real size you know, type the length, press Enter.</td></tr>
+        <tr><td><b>Angled photo</b> <kbd>R</kbd></td><td>For a picture taken from the side. Click the 4 corners of a real rectangle on the part, going round in order, then type <code>width x height</code> (side 1→2, then side 2→3). Perspective is corrected.</td></tr>
+        <tr><td><b>Line</b> <kbd>L</kbd></td><td>Click two points, or press and drag. Hold <kbd>Shift</kbd> to keep it horizontal, vertical or at 45°.</td></tr>
+        <tr><td><b>Write size</b> <kbd>D</kbd></td><td>Click two points (or drag), then type the size yourself, e.g. <code>85 mm</code>. No calibration needed. Double-click it later to change the text.</td></tr>
+        <tr><td><b>Angle</b> <kbd>A</kbd></td><td>3 points: arm, corner, arm.</td></tr>
+        <tr><td><b>Scribble</b> <kbd>P</kbd></td><td>Drag to draw freehand.</td></tr>
+        <tr><td><b>Note</b> <kbd>T</kbd></td><td>Click, type text or a dimension, press Enter.</td></tr>
+      </table>
+      <ul>
+        <li><b>Move around</b>: with no tool active, drag to pan; wheel zooms; <kbd>Z</kbd> fits. Right-drag pans at any time.</li>
+        <li><b>Adjust</b>: with no tool active, drag any end point or rectangle corner. Numbers update as you drag.</li>
+        <li><b>Correct a dimension</b>: double-click a line and type what it really measures. It turns blue as a known length and all other lines rescale. Clear the box and press Enter to make it an ordinary line again. Double-click a note to edit it.</li>
+        <li><b>Calibration box</b> (right): shows what the scale is based on and warns if your known lengths disagree. <b>Reset</b> forgets the scale. Before any scale is set, lengths show in pixels.</li>
+        <li><b>Undo</b> ⌘Z / Ctrl+Z. <kbd>Delete</kbd> removes the selected item. <b>Save PNG</b> exports the picture with everything drawn on it. <b>Copy</b> copies the numbers.</li>
+        <li>Only things lying in the calibrated flat plane measure correctly. Anything nearer or farther from the camera reads wrong.</li>
+      </ul>
+    </section>
+
+    <section id="h-keys"><h3>All keyboard shortcuts</h3>
+      <table>
+        <tr><td><kbd>H</kbd> or <kbd>?</kbd></td><td>Show / hide this help</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Cancel the current pick, then leave the tool, then deselect</td></tr>
+        <tr><td><kbd>Delete</kbd></td><td>Remove the selected measurement</td></tr>
+        <tr><td><kbd>Z</kbd></td><td>Fit to window (both modes)</td></tr>
+      </table>
+      <p><b>3D model</b></p>
+      <table>
+        <tr><td><kbd>D</kbd> <kbd>A</kbd> <kbd>C</kbd></td><td>Distance, Angle, Circle</td></tr>
+        <tr><td><kbd>F</kbd> <kbd>G</kbd> <kbd>T</kbd></td><td>Face / Hole, Face to face, Thickness</td></tr>
+        <tr><td><kbd>N</kbd> <kbd>M</kbd></td><td>Pick the zero point, Mark an opening</td></tr>
+        <tr><td><kbd>0</kbd> <kbd>1</kbd> <kbd>3</kbd> <kbd>7</kbd></td><td>Iso, Front, Right, Top view</td></tr>
+        <tr><td><kbd>R</kbd> <kbd>B</kbd></td><td>Ruler grid, Size box</td></tr>
+        <tr><td><kbd>O</kbd> <kbd>E</kbd> <kbd>W</kbd> <kbd>X</kbd> <kbd>S</kbd></td><td>Ortho, Edges, Wire, X-ray, Snap</td></tr>
+      </table>
+      <p><b>2D picture</b></p>
+      <table>
+        <tr><td><kbd>K</kbd> <kbd>R</kbd></td><td>Known length, Angled photo (4 corners)</td></tr>
+        <tr><td><kbd>L</kbd> <kbd>D</kbd> <kbd>A</kbd></td><td>Line, Write size, Angle</td></tr>
+        <tr><td><kbd>P</kbd> <kbd>T</kbd></td><td>Scribble, Note</td></tr>
+        <tr><td><kbd>Shift</kbd></td><td>Keep a line straight (0°, 45°, 90°)</td></tr>
+        <tr><td>⌘Z / Ctrl+Z</td><td>Undo the last item</td></tr>
+        <tr><td>⌘V / Ctrl+V</td><td>Paste a picture from the clipboard</td></tr>
+      </table>
+    </section>
+  </div>
+</aside>
+<script type="module" src="js/main.js"></script>
+<script type="module" src="js/help.js"></script>
+</body>
+</html>

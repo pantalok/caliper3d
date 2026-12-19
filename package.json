@@ -1,0 +1,24 @@
+{
+  "name": "caliper3d",
+  "version": "0.1.0",
+  "description": "Browser viewer for STL / STEP files with measuring tools, a 2D picture mode, and a brief export for AI-assisted design",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "sample": "node scripts/make-sample.mjs",
+    "test": "node test/analysis.test.mjs",
+    "build": "node scripts/build-site.mjs"
+  },
+  "dependencies": {
+    "occt-import-js": "^0.0.23",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1"
+  },
+  "bin": {
+    "caliper3d": "server.js"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
