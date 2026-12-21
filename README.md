@@ -89,6 +89,10 @@ double-click a line to type what it really measures: it becomes a known length a
 
 For designing a part that has to fit real objects you photographed, for example a hose connector.
 
+**Try it on the sample job:** `node server.js samples/dustcollector` opens a finished example, a connector between a
+miter saw's dust port and a dust-collector hose: ten photos with the parts boxed and sized, notes, the assembly, and in
+`design/` the OpenSCAD files and STLs of the two fit-test rings that came out of it.
+
 1. Start the server on the photo folder (`node server.js ~/photos/dust-hose`) or browse to it, then press
    **Start a job from N photos here**. Photos in sub-folders are included; HEIC photos open on a Mac.
 2. **Parts bar** (top left of the photo): press **+ New part** (`G`), drag a box around one object and name it.

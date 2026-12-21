@@ -1,0 +1,569 @@
+{
+ "version": 1,
+ "name": "dustcollector",
+ "goal": "",
+ "printer": "",
+ "cad": "fusion",
+ "parts": [
+  {
+   "id": "5xsusa",
+   "name": "dust colelctor hose",
+   "role": "existing",
+   "notes": "",
+   "dims": [
+    {
+     "id": "9dvgsw",
+     "label": "inner",
+     "value": "53.9 mm"
+    },
+    {
+     "id": "n52o94",
+     "label": "outer",
+     "value": "57.71 mm"
+    },
+    {
+     "id": "wijhhc",
+     "label": "",
+     "value": "32 mm"
+    }
+   ],
+   "ends": [],
+   "color": "#4cc9f0"
+  },
+  {
+   "id": "0zdr0t",
+   "name": "Miter Hose",
+   "role": "existing",
+   "notes": "",
+   "dims": [
+    {
+     "id": "46lo7d",
+     "label": "Miter Hose outer",
+     "value": "40 mm"
+    },
+    {
+     "id": "jubby9",
+     "label": "width",
+     "value": "12 mm"
+    }
+   ],
+   "ends": [],
+   "color": "#7ee081"
+  }
+ ],
+ "photos": {
+  "Photo/IMG_0577.jpg": {
+   "parts": [
+    "5xsusa",
+    "0zdr0t"
+   ],
+   "view": "angled view",
+   "caption": "",
+   "skip": false,
+   "d": {
+    "items": [
+     {
+      "type": "tag",
+      "a": {
+       "x": 1357.2048278389589,
+       "y": 291.1079492634439
+      },
+      "b": {
+       "x": 2729.3505702946227,
+       "y": 1533.6982354834097
+      },
+      "part": "5xsusa"
+     },
+     {
+      "type": "tag",
+      "a": {
+       "x": 387.03299753289474,
+       "y": 185.96442809639586
+      },
+      "b": {
+       "x": 1230.219715389016,
+       "y": 1016.9198548340961
+      },
+      "part": "0zdr0t"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 1686.8672456021168,
+       "y": 460.7886244994279
+      },
+      "b": {
+       "x": 1367.4735411899314,
+       "y": 1257.7471395881007
+      },
+      "text": "53.9 mm",
+      "part": "5xsusa",
+      "name": "inner",
+      "dimId": "9dvgsw"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 1855.3577123855837,
+       "y": 501.07844679633865
+      },
+      "b": {
+       "x": 1496.3959078232267,
+       "y": 1323.4491785254577
+      },
+      "text": "57.71 mm",
+      "part": "5xsusa",
+      "name": "outer",
+      "dimId": "n52o94"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 941.2269736842106,
+       "y": 839.1229708953089
+      },
+      "b": {
+       "x": 1116.554808173627,
+       "y": 902.7484759367849
+      },
+      "text": "12 mm",
+      "part": "0zdr0t",
+      "dimId": "jubby9",
+      "name": "width"
+     }
+    ],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": {
+     "x": 191,
+     "y": 1426,
+     "w": 2833,
+     "h": 1569
+    }
+   }
+  },
+  "Photo/IMG_0578.jpg": {
+   "parts": [
+    "0zdr0t"
+   ],
+   "view": "",
+   "caption": "",
+   "skip": false,
+   "d": {
+    "items": [
+     {
+      "type": "tag",
+      "a": {
+       "x": 511.49979670074345,
+       "y": 408.501655436803
+      },
+      "b": {
+       "x": 2313.2003949814125,
+       "y": 2161.3536535780668
+      },
+      "part": "0zdr0t"
+     }
+    ],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": {
+     "x": 32,
+     "y": 464,
+     "w": 2662,
+     "h": 2308
+    }
+   }
+  },
+  "Photo/IMG_0579.jpg": {
+   "parts": [
+    "5xsusa"
+   ],
+   "view": "",
+   "caption": "",
+   "skip": false,
+   "d": {
+    "items": [
+     {
+      "type": "tag",
+      "a": {
+       "x": 519.2123605947955,
+       "y": 413.57249070631974
+      },
+      "b": {
+       "x": 2476.1937732342008,
+       "y": 1845.0659851301116
+      },
+      "part": "5xsusa"
+     }
+    ],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": {
+     "x": 185,
+     "y": 1064,
+     "w": 2640,
+     "h": 2024
+    }
+   }
+  },
+  "Photo/IMG_0580.jpg": {
+   "parts": [
+    "5xsusa"
+   ],
+   "view": "",
+   "caption": "",
+   "skip": false,
+   "d": {
+    "items": [
+     {
+      "type": "tag",
+      "a": {
+       "x": 298.10612221189604,
+       "y": 139.77687906598513
+      },
+      "b": {
+       "x": 1935.8175897421002,
+       "y": 1833.2347815985129
+      },
+      "part": "5xsusa"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 493.777590613383,
+       "y": 361.2945443192379
+      },
+      "b": {
+       "x": 1655.5904028229554,
+       "y": 354.2100734781598
+      },
+      "text": "53.9 mm",
+      "part": "5xsusa",
+      "name": "inner",
+      "dimId": "9dvgsw"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 453.3179890799257,
+       "y": 641.0503310873605
+      },
+      "b": {
+       "x": 1699.7538626858736,
+       "y": 594.3278418331784
+      },
+      "text": "57.71 mm",
+      "part": "5xsusa",
+      "name": "outer",
+      "dimId": "n52o94"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 1697.8413249302973,
+       "y": 370.80335879414497
+      },
+      "b": {
+       "x": 1647.2264172862454,
+       "y": 1030.857850255576
+      },
+      "text": "32 mm",
+      "part": "5xsusa",
+      "name": "",
+      "dimId": "wijhhc"
+     }
+    ],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": {
+     "x": 419,
+     "y": 904,
+     "w": 2045,
+     "h": 1855
+    }
+   }
+  },
+  "Photo/IMG_0581.jpg": {
+   "parts": [
+    "5xsusa"
+   ],
+   "view": "",
+   "caption": "",
+   "skip": false,
+   "d": {
+    "items": [
+     {
+      "type": "tag",
+      "a": {
+       "x": 180.35211431226756,
+       "y": 59.04794958178439
+      },
+      "b": {
+       "x": 1756.0094098513011,
+       "y": 1403.3955041821562
+      },
+      "part": "5xsusa"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 352.05561686802963,
+       "y": 236.78572258364312
+      },
+      "b": {
+       "x": 1390.781627555762,
+       "y": 241.19264056691452
+      },
+      "text": "53.9 mm",
+      "part": "5xsusa",
+      "dimId": "9dvgsw",
+      "name": "inner"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 317.18038452602224,
+       "y": 421.6505866635688
+      },
+      "b": {
+       "x": 1445.9453125,
+       "y": 414.749186802974
+      },
+      "text": "57.71 mm",
+      "part": "5xsusa",
+      "dimId": "n52o94",
+      "name": "outer"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 1400.3200511152415,
+       "y": 243.25949697955392
+      },
+      "b": {
+       "x": 1390.6984781598512,
+       "y": 779.8463057620818
+      },
+      "text": "32 mm",
+      "part": "5xsusa",
+      "dimId": "wijhhc",
+      "name": ""
+     }
+    ],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": {
+     "x": 661,
+     "y": 1309,
+     "w": 1863,
+     "h": 1636
+    }
+   }
+  },
+  "Photo/IMG_0582.jpg": {
+   "parts": [
+    "0zdr0t"
+   ],
+   "view": "",
+   "caption": "",
+   "skip": false,
+   "d": {
+    "items": [
+     {
+      "type": "tag",
+      "a": {
+       "x": 405.7471029855947,
+       "y": 407.75247589451675
+      },
+      "b": {
+       "x": 2029.9056981877325,
+       "y": 1770.2432039962825
+      },
+      "part": "0zdr0t"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 1433.8265421700744,
+       "y": 612.1728334107806
+      },
+      "b": {
+       "x": 1363.1829620701672,
+       "y": 1615.2994089800186
+      },
+      "text": "40 mm",
+      "part": "0zdr0t",
+      "name": "Miter Hose outer",
+      "dimId": "46lo7d"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 1049.7394356993493,
+       "y": 987.799263766264
+      },
+      "b": {
+       "x": 1417.4263185408922,
+       "y": 1030.3325540195167
+      },
+      "text": "12 mm",
+      "part": "0zdr0t",
+      "name": "width",
+      "dimId": "jubby9"
+     }
+    ],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": {
+     "x": 264,
+     "y": 1093,
+     "w": 2100,
+     "h": 2111
+    }
+   }
+  },
+  "Photo/IMG_0583.jpg": {
+   "parts": [],
+   "view": "",
+   "caption": "",
+   "skip": true,
+   "d": {
+    "items": [],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": null
+   }
+  },
+  "Photo/IMG_0584.jpg": {
+   "parts": [],
+   "view": "",
+   "caption": "",
+   "skip": true,
+   "d": {
+    "items": [],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": null
+   }
+  },
+  "Photo/IMG_0585.jpg": {
+   "parts": [
+    "0zdr0t"
+   ],
+   "view": "",
+   "caption": "",
+   "skip": false,
+   "d": {
+    "items": [
+     {
+      "type": "tag",
+      "a": {
+       "x": 469.1534618959108,
+       "y": 176.35699349442382
+      },
+      "b": {
+       "x": 2189.343285315985,
+       "y": 1634.9592239776953
+      },
+      "part": "0zdr0t"
+     },
+     {
+      "type": "dim",
+      "a": {
+       "x": 670.5587825278812,
+       "y": 820.2041124535317
+      },
+      "b": {
+       "x": 1982.5586663568774,
+       "y": 807.6450975836431
+      },
+      "text": "40 mm",
+      "part": "0zdr0t",
+      "dimId": "46lo7d",
+      "name": "Miter Hose outer"
+     }
+    ],
+    "rect": null,
+    "unit": "mm",
+    "prec": 2,
+    "notes": "",
+    "rot": 0,
+    "crop": {
+     "x": 580,
+     "y": 552,
+     "w": 2559,
+     "h": 2254
+    }
+   }
+  },
+  "Photo/IMG_0586.jpg": {
+   "parts": [],
+   "view": "",
+   "caption": "",
+   "skip": false,
+   "d": null
+  }
+ },
+ "last": "Photo/IMG_0582.jpg",
+ "pieces": [
+  {
+   "id": "t5smzj",
+   "name": "Connector",
+   "notes": ""
+  }
+ ],
+ "joints": [
+  {
+   "id": "u9nc1n",
+   "a": "t5smzj",
+   "b": "0zdr0t",
+   "how": "over"
+  },
+  {
+   "id": "zl0mpj",
+   "a": "t5smzj",
+   "b": "5xsusa",
+   "how": "inside"
+  }
+ ],
+ "layout": {
+  "5xsusa": {
+   "x": 628,
+   "y": 76,
+   "rot": 0
+  },
+  "0zdr0t": {
+   "x": 174,
+   "y": 84
+  },
+  "t5smzj": {
+   "x": 397,
+   "y": 125
+  }
+ },
+ "notes": "A connector that joins the DeWalt DWS779 miter saw dust port to my vacuum hose cuff.  Fill in printer and material below \"Ultimaker 2+, PLA, 0.4 mm nozzle\n\nI need to be able to build a 3D file that I can send to cura slider to build the connection to connect the dust collector hose to Miter Hose.\n\nI need in two phse. The first phase I just want to build test part to see the connector fit on both side so make two small end. Later on phase2 I want to build the complete connector if it fits wel\n\nPhase 1 (do this now): two fit-test rings only, one for each side. Each ring 10 mm tall, 2 mm walls, small lead-in chamfer, as a separate STL file, marked with its size.\n- Miter ring: slides over the outside of the DeWalt DWS779 miter saw dust port. Hole 40.5 mm.\n- Hose ring: plugs inside the dust collector hose. Outside 53.4 mm.\n\nPhase 2 (later, after the rings fit): the complete single connector, using the sizes that fit best."
+}
