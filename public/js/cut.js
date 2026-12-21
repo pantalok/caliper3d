@@ -79,7 +79,7 @@ export function applyCut() {
     if (c && c.group !== t.group) { dropCap(id); c = null; }
     if (cut.on && !c) caps.set(id, (c = makeCap(t, gl.scene)));
     if (!c) continue;
-    const show = cut.on && t.group.visible && !t.item.ghost; // a see-through part stays a shell
+    const show = cut.on && t.group.visible && !t.ghost; // a see-through part stays a shell
     c.back.visible = c.front.visible = c.cap.visible = show;
     c.back.renderOrder = c.front.renderOrder = 10 + i;
     c.cap.renderOrder = 10 + i + 0.5;

@@ -686,7 +686,7 @@ body.lay #right { display: none; }
 #lay-labels { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 #lay-labels span { position: absolute; left: 0; top: 0; padding: 0 4px; border-radius: 4px; font: 600 11px var(--mono); background: rgba(15, 18, 22, .82); white-space: nowrap; }
 #lay-labels span.gap { color: var(--live); border: 1px solid rgba(76, 201, 240, .5); }
-#lay-meas { position: absolute; right: 10px; top: 44px; z-index: 3; width: 270px; max-height: calc(100% - 120px); overflow: auto; padding: 8px 10px; border-radius: 9px; background: rgba(20, 24, 30, .94); border: 1px solid var(--line); font-size: 12px; user-select: text; -webkit-user-select: text; }
+#lay-meas { position: absolute; right: 10px; top: 44px; z-index: 3; width: 270px; max-height: calc(100% - 120px); overflow: auto; padding: 8px 10px; border-radius: 9px; background: #14181e; border: 1px solid var(--line); font-size: 12px; user-select: text; -webkit-user-select: text; }
 #lay-meas[hidden] { display: none; }
 #lay-meas .mh { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 #lay-meas table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
@@ -733,3 +733,16 @@ body.lay #right { display: none; }
 #lay-meas .key .k.size { color: #ff6b6b; border: 1px solid transparent; }
 #lay-meas .key .k.gap { color: var(--live); border: 1px solid rgba(76, 201, 240, .5); }
 #lay-meas .key .k.cal { color: var(--accent); border: 1px solid rgba(255, 178, 36, .6); }
+#lay-labels span.size { border: 1px solid currentColor; }
+#lay-labels span.gap.tight { color: #fff; background: rgba(176, 32, 44, .94); border-color: var(--x); }
+#lay-meas .tight { color: var(--x) !important; }
+#lay-meas .key .k.gap.tight { min-width: 0; }
+#lay-meas .near { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; align-items: center; padding: 5px 6px; border-radius: 6px; border-top: 1px solid var(--line); cursor: pointer; }
+#lay-meas .near:hover { background: rgba(76, 201, 240, .08); }
+#lay-meas .near span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lay-meas .near b { grid-row: 1 / 3; grid-column: 2; font: 600 11.5px var(--mono); color: var(--live); }
+#lay-meas .near b.rest { color: var(--muted); }
+#lay-meas .near small { grid-column: 1 / 3; color: var(--muted); font-size: 10.5px; }
+#lay-meas .want { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; color: var(--muted); }
+#lay-meas .want input { width: 56px; height: 22px; padding: 0 4px; font: 12px var(--mono); }
+#lay-fit.warn { color: #ffd58a; border-color: #6b5415; }

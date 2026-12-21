@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { buildTopology } from './analysis.js';
 import { poseMatrix, poseFrom, makeBody, collide, gaps, gapLines, clearance } from './fit.js';
 import { initCut, applyCut, resetCut, forget as forgetCut, cutHides, cut } from './cut.js';
@@ -27,6 +30,9 @@ const things = new Map(); // item id -> { item, geometry, body, group, mesh, edg
 let selected = null, solo = null, found = [];
 let active = false; // the last click was in the layout, so its keys (arrows, undo, delete) belong to it
 let snapOn = true;
+let xray = false; // every part see-through except the picked one: look at one part with its neighbours still around it
+let hover = []; // ids of the parts a row of a list is pointing at
+const ghostNow = (it) => !!it.ghost || (xray && it.id !== selected);
 const SNAP = 1; // mm
 const broken = new Map(); // item id -> why its file could not be read
 
@@ -329,17 +335,19 @@ function apply() {
   if (!gl) return;
   const bad = new Set(clashes.flatMap((c) => [c.a, c.b]));
   for (const t of things.values()) {
-    const it = t.item, on = it.id === selected, hit = bad.has(it.id), m = t.mesh.material;
+    const it = t.item, on = it.id === selected, hit = bad.has(it.id), m = t.mesh.material, g = ghostNow(it), hov = !on && hover.includes(it.id);
+    t.ghost = g;
     t.group.matrix.copy(poseMatrix(it));
     t.group.matrixWorldNeedsUpdate = true;
     t.group.visible = shownNow(it);
     m.color.set(it.color);
-    m.emissive.set(hit ? 0x6a0f16 : on ? 0x2a1c00 : 0x000000);
-    m.transparent = !!it.ghost;
-    m.opacity = it.ghost ? 0.28 : 1;
-    m.depthWrite = !it.ghost;
+    m.emissive.set(hit ? 0x6a0f16 : on ? 0x2a1c00 : hov ? 0x123846 : 0x000000);
+    m.transparent = g;
+    m.opacity = g ? (hov ? 0.5 : 0.24) : 1;
+    m.depthWrite = !g;
     m.needsUpdate = true;
-    if (t.edges) { t.edges.material.color.set(hit ? 0xff4d5e : on ? 0xffb224 : 0x0b0d11); t.edges.material.opacity = on || hit ? 1 : it.ghost ? 0.45 : 0.7; }
+    // a see-through part keeps its outline in its own colour, so it still reads as that part
+    if (t.edges) { t.edges.material.color.set(hit ? 0xff4d5e : on ? 0xffb224 : hov ? 0x4cc9f0 : g ? it.color : 0x0b0d11); t.edges.material.opacity = on || hit || hov ? 1 : g ? 0.6 : 0.7; }
   }
   floor();
   applyCut();
@@ -449,7 +457,7 @@ function roomTo(dir) {
     const g = gaps(t.body, m, o.body, poseMatrix(o.item))[dir];
     if (g !== null && (d === null || g < d)) d = g;
   }
-  if (dir === '-z') { const z = boxOf(t).min.z; if (z >= -1e-6 && (d === null || z < d)) d = Math.max(z, 0); }
+  if (dir === '-z' && d === null) { const z = boxOf(t).min.z; if (z >= -1e-6) d = Math.max(z, 0); } // the floor counts only when no part is underneath
   return d;
 }
 function slide(dir) {
@@ -515,9 +523,9 @@ function fitChip() {
   const el = $('#lay-fit'), n = things.size;
   el.hidden = n < 2;
   if (n < 2) return;
-  el.className = clashes.length ? 'bad' : 'ok';
-  const c = clashes[0];
-  el.textContent = c ? `⚠ ${nameOf(c.a)} and ${nameOf(c.b)} overlap by ${mm(c.depth)} mm${clashes.length > 1 ? `, and ${clashes.length - 1} more` : ''}` : '✓ No parts overlap';
+  const c = clashes[0], tight = show.meas ? near.filter((x) => x.g && x.g.d < want()).length : 0;
+  el.className = c ? 'bad' : tight ? 'warn' : 'ok';
+  el.textContent = c ? `⚠ ${nameOf(c.a)} and ${nameOf(c.b)} overlap by ${mm(c.depth)} mm${clashes.length > 1 ? `, and ${clashes.length - 1} more` : ''}` : tight ? `✓ No parts overlap · ${tight} gap${tight > 1 ? 's' : ''} under ${want()} mm` : '✓ No parts overlap';
 }
 const nextColor = (role) => { const pal = role === 'make' ? MAKE : HAVE, used = items().map((i) => i.color); return pal.find((c) => !used.includes(c)) || pal[items().length % pal.length]; };
 const pretty = (file) => file.split('/').pop().replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Part';
@@ -590,7 +598,7 @@ function list() {
   $('#lay-empty').hidden = all.length > 0;
   const d = host.dir();
   $('#lay-where').innerHTML = `<div title="${esc(d)}"><span class="muted">Working in</span> <button class="mini" data-show="" title="Show this folder in the file manager">Show</button><code>${esc(d)}</code></div><div title="${esc(d)}/design"><span class="muted">Parts the chat builds are saved in</span> <button class="mini" data-show="design" title="Show the design folder in the file manager">Show</button><code>${esc(d)}/design</code></div>`;
-  $('#lay-all').disabled = !solo && !all.some((i) => i.hidden || i.ghost);
+  $('#lay-all').disabled = !solo && !xray && !all.some((i) => i.hidden || i.ghost);
   const loose = found.filter((f) => !all.some((i) => i.file === f) && !SKIP.test(f.split('/').pop()));
   $('#lay-found-box').hidden = !loose.length;
   $('#lay-found-box summary').textContent = `${loose.length} more 3D file${loose.length > 1 ? 's' : ''} in this folder`;
@@ -692,26 +700,39 @@ $('#lay-meas').addEventListener('click', async (e) => {
   else if (id === 'lay-meas-x') { show.meas = false; tool = null; calFrom = calTo = null; drawMeasures(); table(); }
   else if (id === 'lay-cal-clear') { cals().length = 0; host.dirty(); drawMeasures(); table(); }
   else if (del) { cals().splice(+del.dataset.del, 1); host.dirty(); drawMeasures(); table(); }
+  else if (e.target.closest('[data-near]')) { const n = near[+e.target.closest('[data-near]').dataset.near]; if (n) select((n.a.item.role === 'make' && n.b.item.role !== 'make' ? n.b : n.a).item.id); }
   else if (tr) select(tr.dataset.id === selected ? null : tr.dataset.id);
 });
-$('#lay-meas').addEventListener('change', (e) => { const i = e.target.dataset.cal; if (i !== undefined && cals()[i]) { cals()[i].name = e.target.value.trim(); host.dirty(); drawMeasures(); } });
-// pointing at one part in "Gap to each part" shows only the gaps to that part
-$('#lay-meas').addEventListener('pointerover', (e) => { const i = +(e.target.closest('[data-pair]')?.dataset.pair ?? -1); if (i !== hoverPair) { hoverPair = i; drawMeasures(); } });
-$('#lay-meas').addEventListener('pointerleave', () => { if (hoverPair >= 0) { hoverPair = -1; drawMeasures(); } });
-$('#lay-where').addEventListener('click', async (e) => {
-  const b = e.target.closest('button[data-show]');
-  if (!b) return;
-  const r = await fetch(`api/reveal?dir=${encodeURIComponent(host.dir())}&sub=${b.dataset.show}`, { method: 'POST', headers: { 'X-Caliper': '1' } });
-  if (!r.ok) host.toast((await r.json().catch(() => ({}))).error || 'Could not show the folder');
+$('#lay-meas').addEventListener('change', (e) => {
+  const i = e.target.dataset.cal;
+  if (i !== undefined && cals()[i]) { cals()[i].name = e.target.value.trim(); host.dirty(); drawMeasures(); }
+  else if (e.target.id === 'lay-want') { const v = parseFloat(e.target.value); host.job().scene.want = Number.isFinite(v) && v >= 0 ? Math.min(v, 10) : 0.3; host.dirty(); queueFit(true); }
 });
-$('#lay-meas').addEventListener('click', async (e) => {
-  if (e.target.id === 'lay-meas-copy') { try { await navigator.clipboard.writeText(measureText()); host.toast('Measurements copied.', true); } catch { host.toast('Could not copy.'); } return; }
-  const tr = e.target.closest('tr[data-id]');
-  if (tr) select(tr.dataset.id);
+/** Pointing at a row of a list lights up its part (or its two parts) in the view. */
+function hoverTo(ids) {
+  if (ids.join() === hover.join()) return;
+  hover = ids;
+  apply();
+}
+$('#lay-side').addEventListener('pointerover', (e) => { const id = e.target.closest('li[data-id]')?.dataset.id; hoverTo(id ? [id] : []); });
+$('#lay-side').addEventListener('pointerleave', () => hoverTo([]));
+// pointing at a row shows only its gaps in the view, and lights up its parts
+$('#lay-meas').addEventListener('pointerover', (e) => {
+  const row = e.target.closest('[data-pair], [data-near], tr[data-id]');
+  const hp = +(row?.dataset.pair ?? -1), hn = +(row?.dataset.near ?? -1);
+  if (hp !== hoverPair || hn !== hoverNear) { hoverPair = hp; hoverNear = hn; drawMeasures(); }
+  hoverTo(near[hn] ? [near[hn].a.item.id, near[hn].b.item.id] : pairs[hp] ? [pairs[hp].b.item.id] : row?.dataset.id ? [row.dataset.id] : []);
 });
+$('#lay-meas').addEventListener('pointerleave', () => { if (hoverPair >= 0 || hoverNear >= 0) { hoverPair = hoverNear = -1; drawMeasures(); } hoverTo([]); });
 $('#lay-chat').addEventListener('click', () => host.chat());
 $('#lay-file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
-$('#lay-all').addEventListener('click', () => { solo = null; for (const it of items()) { it.hidden = false; it.ghost = false; } commit(); apply(); list(); });
+$('#lay-all').addEventListener('click', () => { solo = null; setXray(false); for (const it of items()) { it.hidden = false; it.ghost = false; } commit(); queueFit(true); apply(); list(); });
+function setXray(on) {
+  xray = on;
+  $('#lay-xray').classList.toggle('on', xray);
+  apply();
+  list();
+}
 $('#lay-bar').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b?.dataset.look) look(b.dataset.look);
@@ -720,6 +741,7 @@ $('#lay-bar').addEventListener('click', (e) => {
   else if (b?.id === 'lay-snap') { snapOn = !snapOn; b.classList.toggle('on', snapOn); }
   else if (b?.id === 'lay-meas-btn') { show.meas = !show.meas; if (!show.meas) tool = null; calFrom = calTo = null; queueFit(true); }
   else if (b?.id === 'lay-cal-btn') setTool(tool ? null : 'caliper');
+  else if (b?.id === 'lay-xray') setXray(!xray);
 });
 // files dropped on the layout are added to it (anywhere else on the page they open on their own, as before)
 const lay = $('#lay');
@@ -752,6 +774,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && k.toLowerCase() === 'z') e.shiftKey ? stepOn() : stepBack();
   else if (mod && k.toLowerCase() === 'y') stepOn();
   else if (mod) return;
+  else if (k.toLowerCase() === 'x') setXray(!xray);
   else if (k === 'Escape') { if (calFrom) { calFrom = calTo = null; drawMeasures(); table(); } else if (tool) setTool(null); else select(null); }
   else if (selected && k.startsWith('Arrow')) {
     const { right, up } = screenAxes(), v = k === 'ArrowRight' ? right : k === 'ArrowLeft' ? right.map((x) => -x) : k === 'ArrowUp' ? up : up.map((x) => -x);
@@ -770,6 +793,9 @@ window.addEventListener('keydown', (e) => {
 const show = { meas: false };
 let tool = null, calFrom = null, calTo = null; // the caliper: on or off, its first point, and where the pointer is now
 let pairs = [], around = null, hoverPair = -1, labels = [], labelsFor = null;
+let near = [], hoverNear = -1; // every two parts that sit close: { a, b, overlap } or { a, b, touch, g: their tightest open gap }
+const want = () => host.job()?.scene?.want ?? 0.3; // gaps under this many mm are flagged: too tight for a printed part to go in freely
+const gm = (d) => (d < 1 ? mm2(d) : mm(d));
 const AXC = ['#ff6b6b', '#51cf66', '#5c9dff'];
 const SIDE_WORD = { '-x': '−X', '+x': '+X', '-y': '−Y', '+y': '+Y', '-z': 'below', '+z': 'above' };
 const cals = () => { const sc = host.job().scene; return (sc.measures ||= []); };
@@ -777,10 +803,30 @@ const mm2 = (v) => String(Math.round(v * 100) / 100);
 /** The picked part against every other part, hidden ones too (hiding a lid to look inside must not change the numbers): the gap to each, and the nearest thing on each of its six sides. */
 function measurePairs() {
   pairs = [];
+  near = [];
   around = null;
-  hoverPair = -1;
+  hoverPair = hoverNear = -1;
   const t = thing();
-  if (!show.meas || !t || drag) return; // while a part is dragged only overlaps are checked: the gaps come back when it is let go
+  if (!show.meas || drag) return; // while a part is dragged only overlaps are checked: the gaps come back when it is let go
+  if (t) pairsOf(t);
+  // how every two parts sit together: overlapping, touching, or their tightest gap
+  const all = [...things.values()], clashOf = (a, b) => clashes.find((c) => (c.a === a.item.id && c.b === b.item.id) || (c.a === b.item.id && c.b === a.item.id));
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i], b = all[j], hit = clashOf(a, b);
+    if (hit) { near.push({ a, b, overlap: hit.depth }); continue; }
+    let dirs = a === t ? pairs.find((p) => p.b === b)?.dirs : b === t ? pairs.find((p) => p.b === a)?.dirs : null;
+    if (!dirs) {
+      if (!boxOf(a).expandByScalar(25).intersectsBox(boxOf(b))) continue; // far apart: not worth a line
+      dirs = gapLines(a.body, poseMatrix(a.item), b.body, poseMatrix(b.item));
+    }
+    const got = Object.values(dirs).filter(Boolean);
+    if (!got.length) continue;
+    const open = got.filter((g) => g.d >= 0.005).sort((p, q) => p.d - q.d)[0];
+    near.push({ a, b, touch: got.some((g) => g.d < 0.005), g: open });
+  }
+  near.sort((p, q) => (q.overlap || 0) - (p.overlap || 0) || (p.g?.d ?? 1e9) - (q.g?.d ?? 1e9));
+}
+function pairsOf(t) {
   const mA = poseMatrix(t.item);
   around = {};
   for (const o of things.values()) {
@@ -791,6 +837,8 @@ function measurePairs() {
     pairs.push({ b: o, dirs });
     for (const [k, g] of Object.entries(dirs)) if (g && (!around[k] || g.d < around[k].d)) around[k] = { ...g, to: o.item.name, hid: !o.group.visible };
   }
+  const b = boxOf(t), c = b.getCenter(new THREE.Vector3());
+  if (!around['-z'] && b.min.z >= -1e-6) around['-z'] = { d: Math.max(b.min.z, 0), a: [c.x, c.y, b.min.z], b: [c.x, c.y, 0], to: 'the floor' };
 }
 function drawMeasures() {
   if (!gl) return;
@@ -802,30 +850,44 @@ function drawMeasures() {
     l.renderOrder = 8;
     gl.dims.add(l);
   };
+  const fat = (pts, color, width = 2.5) => { // lines a few pixels thick, for what should be read first
+    if (!pts.length) return;
+    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pts), new LineMaterial({ color, linewidth: width, depthTest: false, transparent: true }));
+    l.renderOrder = 9;
+    gl.dims.add(l);
+  };
   const mid = (a, b) => new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  // a gap is drawn like a dimension on a drawing: a line with a short bar across each end. Red when it is tighter than wanted
+  const cap = Math.min(4, Math.max(0.3, gl.camera.position.distanceTo(gl.controls.target) * 0.006)), okLines = [], tightLines = [];
+  const addGap = (g) => {
+    if (!g || g.d < 0.005) return;
+    const tight = g.d < want(), into = tight ? tightLines : okLines, k = [0, 1, 2].reduce((m, i) => (Math.abs(g.b[i] - g.a[i]) > Math.abs(g.b[m] - g.a[m]) ? i : m), 0), c = (k + 1) % 3;
+    into.push(...g.a, ...g.b);
+    for (const p of [g.a, g.b]) { const u = [...p], v = [...p]; u[c] -= cap; v[c] += cap; into.push(...u, ...v); }
+    labels.push({ at: mid(g.a, g.b), text: `gap ${gm(g.d)}${tight ? ' tight' : ''}`, cls: tight ? 'gap tight' : 'gap' });
+  };
   const t = thing();
   if (show.meas && t && t.group.visible) {
     const b = boxOf(t), lo = b.min, hi = b.max, c = (x, y, z) => [x ? hi.x : lo.x, y ? hi.y : lo.y, z ? hi.z : lo.z], pts = [];
     for (const [p, q] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) pts.push(...c(p & 1, p & 2, p & 4), ...c(q & 1, q & 2, q & 4));
-    seg(pts, 0xffb224, 0.5);
+    seg(pts, 0xffb224, 0.35);
+    fat([lo.x, lo.y, lo.z, hi.x, lo.y, lo.z], AXC[0]);
+    fat([hi.x, lo.y, lo.z, hi.x, hi.y, lo.z], AXC[1]);
+    fat([hi.x, lo.y, lo.z, hi.x, lo.y, hi.z], AXC[2]);
     labels.push({ at: new THREE.Vector3((lo.x + hi.x) / 2, lo.y, lo.z), text: `X ${mm(hi.x - lo.x)}`, color: AXC[0], cls: 'size' },
       { at: new THREE.Vector3(hi.x, (lo.y + hi.y) / 2, lo.z), text: `Y ${mm(hi.y - lo.y)}`, color: AXC[1], cls: 'size' },
       { at: new THREE.Vector3(hi.x, lo.y, (lo.z + hi.z) / 2), text: `Z ${mm(hi.z - lo.z)}`, color: AXC[2], cls: 'size' });
     // the room on each side, or (while a row of the list is pointed at) the gaps to that one part
     const lines = hoverPair >= 0 && pairs[hoverPair]?.dirs ? Object.values(pairs[hoverPair].dirs).map((g) => g && { ...g, to: pairs[hoverPair].b.item.name }) : Object.values(around || {});
-    const gp = [];
-    for (const g of lines) {
-      if (!g || g.d < 0.005) continue;
-      gp.push(...g.a, ...g.b);
-      labels.push({ at: mid(g.a, g.b), text: `gap ${mm(g.d)}`, cls: 'gap' });
-    }
-    if (gp.length) seg(gp, 0x4cc9f0, 1);
-  }
+    lines.forEach(addGap);
+  } else if (show.meas && !t) near.forEach((n, i) => { if (n.g && (n.g.d < want() || i === hoverNear)) addGap(n.g); }); // nothing picked: only what needs a look
+  fat(okLines, 0x4cc9f0);
+  fat(tightLines, 0xff4d5e, 3.5);
   if (show.meas || tool) {
     const cp = [];
     cals().forEach((m, i) => { cp.push(...m.a, ...m.b); labels.push({ at: mid(m.a, m.b), text: `${m.name || `#${i + 1}`} ` + mm2(Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2])), cls: 'cal' }); });
     if (calFrom && calTo) { cp.push(...calFrom, ...calTo); labels.push({ at: mid(calFrom, calTo), text: mm2(Math.hypot(calFrom[0] - calTo[0], calFrom[1] - calTo[1], calFrom[2] - calTo[2])), cls: 'cal live' }); }
-    if (cp.length) seg(cp, 0xffb224, 1);
+    fat(cp, 0xffb224);
     if (calFrom) labels.push({ at: new THREE.Vector3(...calFrom), text: '●', cls: 'dot' });
   }
   labelsFor = null;
@@ -850,6 +912,10 @@ const calText = (m) => { const d = [0, 1, 2].map((k) => Math.abs(m.b[k] - m.a[k]
 function measureText() {
   const L = ['Sizes (mm), as placed: X × Y × Z'];
   for (const t of things.values()) { const s = boxOf(t).getSize(new THREE.Vector3()); L.push(`  ${t.item.name}: ${mm(s.x)} × ${mm(s.y)} × ${mm(s.z)}`); }
+  if (near.length) {
+    L.push('', `How the parts sit together (gaps under ${want()} mm are marked tight)`);
+    for (const n of near) L.push(`  ${n.a.item.name} and ${n.b.item.name}: ${n.overlap ? `OVERLAP ${mm(n.overlap)}` : [n.touch && 'touching', n.g && `tightest gap ${gm(n.g.d)}${n.g.d < want() ? ' (tight)' : ''}`].filter(Boolean).join(', ')}`);
+  }
   if (thing() && pairs.length) {
     L.push('', `Gaps around ${thing().item.name} (mm)`);
     for (const p of pairs) {
@@ -870,20 +936,26 @@ function table() {
   if (el.hidden) return;
   let h = '<div class="mh"><b>Measurements</b><span class="muted">mm</span><span class="spacer"></span><button class="mini" id="lay-meas-copy" title="Copy all of this as text">Copy</button><button class="mini" id="lay-meas-x" title="Close">×</button></div>';
   h += `<table><tr><th>Part</th><th style="color:${AXC[0]}">X</th><th style="color:${AXC[1]}">Y</th><th style="color:${AXC[2]}">Z</th></tr>${[...things.values()].map((o) => { const s = boxOf(o).getSize(new THREE.Vector3()); return `<tr data-id="${o.item.id}" class="${o.item.id === selected ? 'sel' : ''}" title="Pick this part"><td><i style="background:${esc(o.item.color)}"></i>${esc(o.item.name)}</td><td>${mm(s.x)}</td><td>${mm(s.y)}</td><td>${mm(s.z)}</td></tr>`; }).join('')}</table>`;
-  if (!t) h += '<p class="muted tip">Pick a part, here or in the view, to see the room around it.</p>';
+  const wantBox = `<label class="want" title="A printed part needs some play to go in. Gaps smaller than this are shown in red. 0.2 to 0.4 mm suits most printers">Mark gaps under <input id="lay-want" type="number" min="0" max="10" step="0.05" value="${want()}"> mm as tight</label>`;
+  if (!t) {
+    h += '<div class="gh">How the parts sit together</div>';
+    h += near.length ? near.map((n, i) => `<div class="near" data-near="${i}" title="Point here to see it in the view. Click to pick the part and see all its sides"><span><i style="background:${esc(n.a.item.color)}"></i>${esc(n.a.item.name)}</span><b class="${n.overlap ? 'tight' : n.g ? (n.g.d < want() ? 'tight' : '') : 'rest'}">${n.overlap ? `overlap ${mm(n.overlap)}` : n.g ? `gap ${gm(n.g.d)}${n.g.d < want() ? ' tight' : ''}` : 'touching'}</b><span><i style="background:${esc(n.b.item.color)}"></i>${esc(n.b.item.name)}</span><small>${n.overlap ? 'they cut into each other' : n.touch && n.g ? 'touching, and this is the tightest open gap' : n.g ? 'the tightest gap between them' : 'resting against each other'}</small></div>`).join('')
+      : `<p class="muted tip">${things.size > 1 ? 'No two parts are close to each other.' : 'Add another part to see how they sit together.'}</p>`;
+    h += `${near.length ? wantBox : ''}<p class="muted tip">Pick a part, here or in the view, to see the room on each of its sides.</p>`;
+  }
   else if (around) {
     const bad = pairs.filter((p) => p.overlap);
     h += `<div class="gh">Room around ${esc(t.item.name)}</div>${bad.map((p) => `<div class="pv bad">overlaps ${esc(p.b.item.name)} by ${mm(p.overlap)}</div>`).join('')}
-      <div class="sides">${Object.keys(SIDE_WORD).map((k) => { const g = around[k]; return `<span><em>${SIDE_WORD[k]}</em><b>${g ? (g.d < 0.005 ? 'touching' : mm(g.d)) : 'open'}</b>${g ? `<small>to ${esc(g.to)}${g.hid ? ' (hidden)' : ''}</small>` : ''}</span>`; }).join('')}</div>
-      <p class="muted tip">The gap from this part to the nearest part on each side. <b>open</b> means nothing is on that side.</p>`;
+      <div class="sides">${Object.keys(SIDE_WORD).map((k) => { const g = around[k]; return `<span><em>${SIDE_WORD[k]}</em><b${g && g.d >= 0.005 && g.d < want() ? ' class="tight"' : ''}>${g ? (g.d < 0.005 ? 'touching' : gm(g.d)) : 'open'}</b>${g ? `<small>to ${esc(g.to)}${g.hid ? ' (hidden)' : ''}</small>` : ''}</span>`; }).join('')}</div>
+      <p class="muted tip">The gap from this part to the nearest part on each side. <b>open</b> means nothing is on that side.</p>${wantBox}`;
     const each = pairs.map((p, i) => ({ p, i, d: p.dirs ? Object.entries(p.dirs).filter(([, g]) => g) : [] })).filter((x) => x.d.length);
-    if (each.length > 1) h += `<details class="each"${$('#lay-meas details.each')?.open ? ' open' : ''}><summary>Gap to each part</summary>${each.map(({ p, i, d }) => `<div class="pair" data-pair="${i}" title="Point here to see only these gaps in the view"><div class="pt"><i style="background:${esc(p.b.item.color)}"></i>${esc(p.b.item.name)}</div><div class="pv">${d.map(([k, g]) => `<span><em>${SIDE_WORD[k]}</em>${g.d < 0.005 ? 'touching' : mm(g.d)}</span>`).join('')}</div></div>`).join('')}</details>`;
+    if (each.length > 1) h += `<details class="each"${$('#lay-meas details.each')?.open ? ' open' : ''}><summary>Gap to each part</summary>${each.map(({ p, i, d }) => `<div class="pair" data-pair="${i}" title="Point here to see only these gaps in the view"><div class="pt"><i style="background:${esc(p.b.item.color)}"></i>${esc(p.b.item.name)}</div><div class="pv">${d.map(([k, g]) => `<span${g.d >= 0.005 && g.d < want() ? ' class="tight"' : ''}><em>${SIDE_WORD[k]}</em>${g.d < 0.005 ? 'touching' : gm(g.d)}</span>`).join('')}</div></div>`).join('')}</details>`;
   }
   const list = cals();
   h += `<div class="gh">Caliper${list.length ? `<span class="spacer"></span><button class="mini" id="lay-cal-clear" title="Remove all caliper measurements">Clear</button>` : ''}</div>`;
   h += list.length ? list.map((m, i) => { const c = calText(m); return `<div class="cal"><input type="text" data-cal="${i}" value="${esc(m.name || '')}" placeholder="#${i + 1}: name it" spellcheck="false" autocomplete="off" aria-label="Name of this measurement"><b>${c.len}</b><button class="mini" data-del="${i}" title="Remove this measurement">×</button><small>${c.parts}</small></div>`; }).join('')
     : `<p class="muted tip">${tool ? 'Click two points on the parts. Clicks snap to corners.' : 'Turn on <b>Caliper</b> below, then click two points on the parts to measure between them.'}</p>`;
-  h += `<div class="key"><b>In the view</b><span><code class="k size">X 25</code> size of the picked part</span><span><code class="k gap">gap 0.2</code> space to the nearest part on that side</span><span><code class="k cal">#1 28.7</code> your caliper measurement</span></div>`;
+  h += `<div class="key"><b>In the view</b><span><code class="k size">X 25</code> size of the picked part</span><span><code class="k gap">gap 1.5</code> space to the nearest part on that side</span><span><code class="k gap tight">gap 0.2 tight</code> a gap smaller than you asked for</span><span><code class="k cal">#1 28.7</code> your caliper measurement</span></div>`;
   el.innerHTML = h;
 }
 /** The point a caliper click means: the nearest corner of the triangle that was hit when it is close on screen, else the spot itself. */
@@ -942,7 +1014,7 @@ function roomOf(t, dir) {
     const g = gaps(t.body, m, o.body, poseMatrix(o.item))[dir];
     if (g !== null && (!best || g < best.d)) best = { d: g, to: o.item.name };
   }
-  if (dir === '-z') { const z = boxOf(t).min.z; if (z >= -1e-6 && (!best || z < best.d)) best = { d: Math.max(z, 0), to: 'the floor' }; }
+  if (dir === '-z' && !best) { const z = boxOf(t).min.z; if (z >= -1e-6) best = { d: Math.max(z, 0), to: 'the floor' }; }
   return best;
 }
 /** LAYOUT.md and layout.scad as text. Call after the parts are loaded. */
@@ -987,10 +1059,10 @@ function describe() {
 }
 /** The layout from four sides in one picture (PNG bytes), with everything shown solid and uncut. */
 async function picture() {
-  const { renderer, scene, camera, controls } = gl, keep = { pos: camera.position.clone(), target: controls.target.clone(), near: camera.near, far: camera.far, aspect: camera.aspect, W: gl.W, H: gl.H, solo, on: cut.on };
+  const { renderer, scene, camera, controls } = gl, keep = { pos: camera.position.clone(), target: controls.target.clone(), near: camera.near, far: camera.far, aspect: camera.aspect, W: gl.W, H: gl.H, solo, on: cut.on, xray };
   const w = 800, h = 600, sheet = document.createElement('canvas'), g = sheet.getContext('2d');
   sheet.width = w * 2; sheet.height = h * 2;
-  solo = null; cut.on = false;
+  solo = null; cut.on = false; xray = false;
   const hidden = items().filter((i) => i.hidden);
   for (const i of hidden) i.hidden = false;
   apply();
@@ -1010,7 +1082,7 @@ async function picture() {
   g.font = '16px sans-serif';
   items().forEach((it, i) => { g.fillStyle = it.color; g.fillRect(14, 46 + i * 24, 14, 14); g.fillStyle = '#dde3ea'; g.fillText(`${it.name}${it.role === 'make' ? ' (being designed)' : ''}`, 36, 59 + i * 24); });
   for (const i of hidden) i.hidden = true;
-  solo = keep.solo; cut.on = keep.on;
+  solo = keep.solo; cut.on = keep.on; xray = keep.xray;
   renderer.setSize(keep.W, keep.H, false);
   camera.aspect = keep.aspect; camera.near = keep.near; camera.far = keep.far;
   camera.position.copy(keep.pos); controls.target.copy(keep.target);
@@ -1063,7 +1135,7 @@ export function reset() {
   for (const id of [...things.keys()]) drop(id);
   selected = solo = null;
   found = [];
-  show.meas = false; tool = null; calFrom = calTo = null; pairs = []; around = null;
+  show.meas = false; tool = null; calFrom = calTo = null; pairs = []; around = null; near = []; hover = []; xray = false; $('#lay-xray').classList.remove('on');
   broken.clear();
   undo = []; redo = []; clashes = []; room = null; active = false;
   resetCut();
