@@ -33,6 +33,7 @@ const broken = new Map(); // item id -> why its file could not be read
 const items = () => { const j = host.job(); j.scene ||= { items: [] }; j.scene.items ||= []; return j.scene.items; };
 const item = (id) => items().find((i) => i.id === id);
 const uid = () => Math.random().toString(36).slice(2, 8);
+const SKIP = /\.print\.stl$|^(tmp|temp|check|probe|test)[-_ ]/i; // print copies and the chat's throwaway test pieces are not parts of the layout
 const stampOf = (it) => `${it.file}|${it.unit}|${it.rev || 0}`; // when this changes, the part's file has to be read again
 const shownNow = (it) => (solo ? it.id === solo : !it.hidden);
 const mm = (v) => String(Math.round(v * 10) / 10);
@@ -584,8 +585,10 @@ function list() {
   $('#lay-nhave').textContent = have.length || '';
   $('#lay-nmake').textContent = make.length || '';
   $('#lay-empty').hidden = all.length > 0;
+  const d = host.dir();
+  $('#lay-where').innerHTML = `<div title="${esc(d)}"><span class="muted">Working in</span> <button class="mini" data-show="" title="Show this folder in the file manager">Show</button><code>${esc(d)}</code></div><div title="${esc(d)}/design"><span class="muted">Parts the chat builds are saved in</span> <button class="mini" data-show="design" title="Show the design folder in the file manager">Show</button><code>${esc(d)}/design</code></div>`;
   $('#lay-all').disabled = !solo && !all.some((i) => i.hidden || i.ghost);
-  const loose = found.filter((f) => !all.some((i) => i.file === f) && !/\.print\.stl$/i.test(f));
+  const loose = found.filter((f) => !all.some((i) => i.file === f) && !SKIP.test(f.split('/').pop()));
   $('#lay-found-box').hidden = !loose.length;
   $('#lay-found-box summary').textContent = `${loose.length} more 3D file${loose.length > 1 ? 's' : ''} in this folder`;
   $('#lay-found').innerHTML = loose.map((f) => `<li><span class="nm" title="${esc(f)}">${esc(f)}</span><button class="mini" data-file="${esc(f)}">Add</button></li>`).join('');
@@ -673,6 +676,12 @@ $('#lay-side').addEventListener('change', (e) => {
   else if (el.dataset.corner) setCorner(+el.dataset.corner, parseFloat(el.value));
 });
 $('#lay-add').addEventListener('click', () => $('#lay-file').click());
+$('#lay-where').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-show]');
+  if (!b) return;
+  const r = await fetch(`api/reveal?dir=${encodeURIComponent(host.dir())}&sub=${b.dataset.show}`, { method: 'POST', headers: { 'X-Caliper': '1' } });
+  if (!r.ok) host.toast((await r.json().catch(() => ({}))).error || 'Could not show the folder');
+});
 $('#lay-meas').addEventListener('click', async (e) => {
   if (e.target.id === 'lay-meas-copy') { try { await navigator.clipboard.writeText(measureText()); host.toast('Measurements copied.', true); } catch { host.toast('Could not copy.'); } return; }
   const tr = e.target.closest('tr[data-id]');
@@ -955,7 +964,7 @@ export async function adopt(files) {
   if (!host?.job()) return [];
   const got = [];
   for (const f of files) {
-    if (!/\.stl$/i.test(f) || /\.print\.stl$/i.test(f)) continue;
+    if (!/\.stl$/i.test(f) || SKIP.test(f)) continue;
     const file = `design/${f}`;
     let it = items().find((i) => i.file === file);
     if (it) it.rev = Date.now(); // same part, new shape: read the file again

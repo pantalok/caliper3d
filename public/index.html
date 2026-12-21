@@ -200,6 +200,7 @@
           <ul id="lay-found" class="lay-list"></ul>
         </details>
         <span class="spacer"></span>
+        <div id="lay-where"></div>
         <button id="lay-chat" class="wide" title="Open the chat next to the layout and ask for a box, a mount or a change. It sees the parts where you put them">Ask the chat to design a part…</button>
       </div>
       <div id="lay-view" class="s0">
@@ -511,6 +512,7 @@
         <li><b>Cut open</b> slices the 3D view along a flat plane so you can look inside; cut faces are filled in each part's colour. Choose <b>Top</b> (the XY plane), <b>Front</b> (XZ) or <b>Side</b> (YZ), move the cut with the slider or type the position, and <b>Flip</b> keeps the other side. <b>Off</b> shows it whole again.</li>
         <li><b>Flat slices</b>: <b>One</b> puts a flat drawing of a cut next to the 3D view (pick Top, Front or Side above it); <b>All three</b> shows them together. Point at a gap or a wall in a slice to read its size across and up-down, and which part it is. Scroll over a slice to move its cut. With three slices, drag a dashed line to move the cut it stands for.</li>
         <li><b>Ask the chat to design a part…</b> opens the chat beside the layout. Set <b>Can</b> to <i>Edit + build CAD files</i>. The chat sees every part where you put it, designs the new part in the same space, and each build is checked against your parts: it is told about any overlap and the room on every side, and has to fix overlaps before it answers. The built part appears under <b>Parts to make</b>, locked where it was designed. Ask for changes in the same chat and the part updates in place.</li>
+        <li>The bottom of the left panel shows the folder you are working in and where built parts are saved (<code>design</code> inside it); <b>Show</b> opens it in the file manager.</li>
         <li><b>How it got there</b> under an answer lists what the chat did: each file it wrote or changed and each build with its fit report. The same record is kept in the job's <code>design/chat-log.md</code>, next to the <code>.scad</code> design, for looking into a design afterwards.</li>
         <li>The file for your slicer is the STL in the job's <code>design</code> folder. If the part prints better turned over, the chat also writes <code>NAME.print.stl</code>.</li>
         <li>A downloaded model is only as exact as whoever drew it, and shows no cables or plugs. Tell the chat what must stay reachable.</li>
