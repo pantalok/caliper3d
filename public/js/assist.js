@@ -6,7 +6,7 @@ import { mdToHtml, htmlToMd } from './md.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-let host = null; // { job(), dir(), dirty(), pack(progress), toast(msg, ok) } given by job.js
+let host = null; // { job(), dir(), dirty(), pack(progress), toast(msg, ok), built(files), showLayout() } given by job.js
 
 // ------------------------------------------------------------------ notes
 const ed = $('#notes-ed');
@@ -134,11 +134,13 @@ $('#chat-login').addEventListener('click', async () => {
   poll = setInterval(checkStatus, 2500);
 });
 
+const ASKS = ['What is still missing before this can be designed?', 'Check my connections and sizes for mistakes', 'What should I measure next, and how?'];
+const LAYOUT_ASKS = ['Design a box that holds the parts in my 3D layout', 'What do you need to know before designing a box for these parts?', 'Check my 3D layout: does anything overlap or hang in the air?'];
 function bubble(m, i) {
   const d = document.createElement('div');
   d.className = `msg ${m.who}`;
   if (m.who === 'ai') {
-    d.innerHTML = `<div class="md">${mdToHtml(m.text)}</div>${m.note ? `<div class="looking">${esc(m.note)}</div>` : ''}${m.text && !m.live ? `<button class="mini" data-note="${i}" title="Copy this answer to the end of your Notes">+ Add to notes</button>` : ''}${m.files?.length ? `<div class="made">Files in the design folder: ${m.files.map((f) => (/\.(stl|step|stp)$/i.test(f) ? `<a class="mini" data-path="${esc(`${m.dir}/${f}`)}" title="Look at ${esc(f)} in the 3D view. Back to job photos brings you back." href="?file=${encodeURIComponent(`${m.dir}/${f}`)}">${esc(f)} ▸ 3D</a>` : `<span>${esc(f)}</span>`)).join(' ')}<div class="muted">${esc(m.dir)}</div></div>` : ''}${m.prev !== undefined ? `<span class="looking">Changed your notes</span><button class="mini" data-undo="${i}" title="Put your notes back as they were before this answer">Undo notes change</button>` : ''}`;
+    d.innerHTML = `<div class="md">${mdToHtml(m.text)}</div>${m.note ? `<div class="looking">${esc(m.note)}</div>` : ''}${m.text && !m.live ? `<button class="mini" data-note="${i}" title="Copy this answer to the end of your Notes">+ Add to notes</button>` : ''}${m.files?.length ? `<div class="made">Files in the design folder: ${m.files.map((f) => (/\.(stl|step|stp)$/i.test(f) ? `<a class="mini" data-path="${esc(`${m.dir}/${f}`)}" title="Look at ${esc(f)} in the 3D view. Back to job photos brings you back." href="?file=${encodeURIComponent(`${m.dir}/${f}`)}">${esc(f)} ▸ 3D</a>` : `<span>${esc(f)}</span>`)).join(' ')}${m.placed?.length ? `<button class="mini" data-lay title="See how it fits: the 3D layout, where you can cut it open and read the gaps">${esc(m.placed.join(', '))} ▸ 3D layout</button>` : ''}<div class="muted">${esc(m.dir)}</div></div>` : ''}${m.prev !== undefined ? `<span class="looking">Changed your notes</span><button class="mini" data-undo="${i}" title="Put your notes back as they were before this answer">Undo notes change</button>` : ''}`;
   } else d.textContent = m.text;
   return d;
 }
@@ -147,6 +149,9 @@ export function renderChat() {
   const c = chat();
   log.replaceChildren(...c.log.map(bubble));
   $('#chat-empty').hidden = c.log.length > 0;
+  // with parts in the 3D layout, the questions offered are about designing around them
+  const lay = (host.job().scene?.items || []).some((i) => i.role !== 'make');
+  [...document.querySelectorAll('#chat-empty button[data-q]')].forEach((b, i) => { b.textContent = (lay ? LAYOUT_ASKS : ASKS)[i]; });
   $('#chat-new').hidden = !c.log.length;
   $('#chat-model').value = c.model || '';
   $('#chat-can').value = c.can || 'read';
@@ -161,6 +166,7 @@ log.addEventListener('click', (e) => {
     document.dispatchEvent(new CustomEvent('caliper-open-model', { detail: { path: a.dataset.path } }));
     return;
   }
+  if (e.target.closest('button[data-lay]')) return host.showLayout();
   const u = e.target.closest('button[data-undo]');
   if (u) {
     const m = chat().log[u.dataset.undo];
@@ -271,6 +277,7 @@ async function send(text) {
     if (e.name === 'AbortError') ai.text += ai.text ? '\n\n_(stopped)_' : '_(stopped)_';
     else { ai.text += `${ai.text ? '\n\n' : ''}_Could not get an answer: ${e.message}_`; checkStatus(); }
   }
+  if (ai.files?.length) { try { ai.placed = await host.built(ai.files); } catch { /* the files are still listed */ } }
   ai.note = '';
   delete ai.live;
   delete ai.note;

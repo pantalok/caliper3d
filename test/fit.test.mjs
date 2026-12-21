@@ -85,6 +85,18 @@ for (const [name, m] of [['stacked', at(0, 0, 10)], ['side by side', at(10, 0, 0
   near(gaps(a, at(0, 0, 5), b, I)['-z'], 3.5, 1e-5, 'bar above a bar lying crosswise');
 }
 
+// A part drawn as several solids pushed together (faces lying on each other inside it), as downloaded models often are:
+// a board with a plug that sticks out over its edge, resting in a tray whose floor is exactly under it.
+{
+  const join = (...parts) => { const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+  const board = makeBody(join(block([0, 0, 0], [51, 28, 1.6]), block([-1, 10, 1.6], [6, 18, 4.2]), block([20, 5, 1.6], [38, 23, 4.8])));
+  const box = makeBody(tray([-3.5, -2.5, -2], [53.5, 30.5, 6], 2));
+  const c = collide(board, I, box, I);
+  assert.equal(c.hit, false, `made of several solids, resting on a floor: no collision (depth ${c.depth} at ${c.at})`);
+  assert.equal(collide(board, at(0, 0, -0.5), box, I).hit, true, 'made of several solids, sunk into the floor: collision');
+  near(gaps(board, I, box, I)['-x'], 0.5, 1e-5, 'made of several solids: room beside the plug');
+}
+
 // a small part buried in solid material
 {
   const big = makeBody(block([0, 0, 0], [30, 30, 30])), small = makeBody(block([0, 0, 0], [4, 4, 4]));

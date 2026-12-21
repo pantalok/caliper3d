@@ -1,6 +1,6 @@
 // Runs OpenSCAD once, entirely in memory. Started by cad-mcp.mjs with Node's permission model on,
 // so this process can read the engine's own files and nothing else, write nothing and start nothing.
-// In (stdin, JSON):  { engine: dir, files: { 'name.scad': text, … }, main: 'name.scad' }
+// In (stdin, JSON):  { engine: dir, files: { 'name.scad': text, … }, main: 'name.scad', defs?: ['name=value', …] }
 // Out (stdout, JSON): { ok, log, stl? (base64, binary STL) }
 import fs from 'fs';
 import path from 'path';
@@ -19,7 +19,7 @@ try {
   for (const [name, text] of Object.entries(job.files)) scad.FS.writeFile(`/work/${name}`, text);
   scad.FS.chdir('/work');
   let code;
-  try { code = scad.callMain([`/work/${job.main}`, '-o', '/out.stl', '--export-format', 'binstl']); } catch (e) { code = 1; say(`ERROR: the engine stopped: ${e?.message || e}`); }
+  try { code = scad.callMain([`/work/${job.main}`, '-o', '/out.stl', '--export-format', 'binstl', ...(job.defs || []).flatMap((d) => ['-D', d])]); } catch (e) { code = 1; say(`ERROR: the engine stopped: ${e?.message || e}`); }
   if (code === 0) { stl = Buffer.from(scad.FS.readFile('/out.stl')).toString('base64'); ok = true; }
 } catch (e) {
   say(`ERROR: ${e?.message || e}`);

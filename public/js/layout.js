@@ -33,6 +33,7 @@ const broken = new Map(); // item id -> why its file could not be read
 const items = () => { const j = host.job(); j.scene ||= { items: [] }; j.scene.items ||= []; return j.scene.items; };
 const item = (id) => items().find((i) => i.id === id);
 const uid = () => Math.random().toString(36).slice(2, 8);
+const stampOf = (it) => `${it.file}|${it.unit}|${it.rev || 0}`; // when this changes, the part's file has to be read again
 const shownNow = (it) => (solo ? it.id === solo : !it.hidden);
 const mm = (v) => String(Math.round(v * 10) / 10);
 
@@ -183,11 +184,13 @@ function allBox(only = (t) => t.group.visible) {
 function floor() {
   const box = allBox(() => true), size = box.isEmpty() ? 100 : Math.max(Math.abs(box.min.x), Math.abs(box.max.x), Math.abs(box.min.y), Math.abs(box.max.y));
   const half = Math.max(100, Math.ceil((size * 1.4) / 50) * 50);
+  const low = Math.min(0, box.isEmpty() ? 0 : box.min.z) - 0.02; // a box designed around parts standing on the floor reaches below it: the grid goes down with it
+  if (gl.grid) gl.grid.position.z = low;
   if (gl.grid?.userData.half === half) return;
   if (gl.grid) { gl.scene.remove(gl.grid); gl.grid.geometry.dispose(); gl.grid.material.dispose(); }
   const g = new THREE.GridHelper(half * 2, (half * 2) / 10, 0x5b6676, 0x333b47);
   g.rotation.x = Math.PI / 2;
-  g.position.z = -0.02;
+  g.position.z = low;
   g.material.transparent = true;
   g.material.opacity = 0.6;
   g.material.depthWrite = false;
@@ -307,7 +310,7 @@ async function load(it) {
     group.add(edges);
   }
   drop(it.id);
-  things.set(it.id, { item: it, loaded: `${it.file}|${it.unit}`, geometry, body, group, mesh, edges, size: geometry.boundingBox.getSize(new THREE.Vector3()) });
+  things.set(it.id, { item: it, loaded: stampOf(it), geometry, body, group, mesh, edges, size: geometry.boundingBox.getSize(new THREE.Vector3()) });
   gl.scene.add(group);
 }
 /** A new part goes on the floor, to the right of what is already there, so nothing lands inside something else. */
@@ -345,7 +348,7 @@ function sync() {
   return (syncing = (syncing || Promise.resolve()).then(async () => {
     for (const [id, t] of [...things]) {
       const it = item(id);
-      if (!it || t.loaded !== `${it.file}|${it.unit}`) drop(id);
+      if (!it || t.loaded !== stampOf(it)) drop(id);
       else t.item = it; // after an undo the job holds fresh copies of the items
     }
     const missing = items().filter((it) => !things.has(it.id) && !broken.has(it.id));
@@ -517,6 +520,23 @@ function addItem(file, role) {
   selected = it.id;
   return it; // the step is recorded once it has loaded and found its place (see sync)
 }
+/** A 3D file that is already in the job folder. An STL is used where it is; other formats get an STL copy in "components". */
+async function addFound(file) {
+  if (ext(file) === 'stl') {
+    const made = file.startsWith('design/'), it = addItem(file, made ? 'make' : 'have');
+    if (made) Object.assign(it, { pos: [0, 0, 0], rot: [0, 0, 0], lock: true }); // designed in layout coordinates: it goes where its own numbers put it
+    return sync();
+  }
+  try {
+    host.busy(`Reading ${file}…`);
+    const r = await fetch(`api/file?path=${encodeURIComponent(`${host.dir()}/${file}`)}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    await addFiles([new File([await r.arrayBuffer()], file.split('/').pop())]);
+  } catch (e) {
+    host.busy(false);
+    host.toast(`Could not add ${file}: ${e.message}`);
+  }
+}
 /** Files chosen or dropped: each is copied into the job's "components" folder as an STL, then added to the layout. */
 async function addFiles(fileList) {
   const files = [...fileList].filter((f) => ext(f.name) === 'stl' || CAD[ext(f.name)]);
@@ -562,7 +582,7 @@ function list() {
   $('#lay-nmake').textContent = make.length || '';
   $('#lay-empty').hidden = all.length > 0;
   $('#lay-all').disabled = !solo && !all.some((i) => i.hidden || i.ghost);
-  const loose = found.filter((f) => !all.some((i) => i.file === f));
+  const loose = found.filter((f) => !all.some((i) => i.file === f) && !/\.print\.stl$/i.test(f));
   $('#lay-found-box').hidden = !loose.length;
   $('#lay-found').innerHTML = loose.map((f) => `<li><span class="nm" title="${esc(f)}">${esc(f)}</span><button class="mini" data-file="${esc(f)}">Add</button></li>`).join('');
   const it = item(selected);
@@ -617,7 +637,7 @@ function removeSelected() {
 
 $('#lay-side').addEventListener('click', (e) => {
   const b = e.target.closest('button'), li = e.target.closest('li[data-id]');
-  if (b?.dataset.file) { addItem(b.dataset.file, b.dataset.file.startsWith('design/') ? 'make' : 'have'); return sync(); }
+  if (b?.dataset.file) return addFound(b.dataset.file);
   if (li && b?.dataset.act) {
     const it = item(li.dataset.id);
     if (b.dataset.act === 'solo') solo = solo === it.id ? null : it.id;
@@ -646,6 +666,7 @@ $('#lay-side').addEventListener('change', (e) => {
   else if (el.dataset.corner) setCorner(+el.dataset.corner, parseFloat(el.value));
 });
 $('#lay-add').addEventListener('click', () => $('#lay-file').click());
+$('#lay-chat').addEventListener('click', () => host.chat());
 $('#lay-file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
 $('#lay-all').addEventListener('click', () => { solo = null; for (const it of items()) { it.hidden = false; it.ghost = false; } commit(); apply(); list(); });
 $('#lay-bar').addEventListener('click', (e) => {
@@ -696,6 +717,139 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   e.stopImmediatePropagation();
 }, true);
+
+// ------------------------------------------------------------ for the chat
+// What the chat is told about the layout: a written description with every part's place and the fit as it is now,
+// the same places as OpenSCAD variables, and a picture from four sides.
+/** A name a part can have in OpenSCAD: "ESP32 board" -> esp32_board. Each part gets its own. */
+function scadNames() {
+  const used = new Set(), out = new Map();
+  for (const it of items()) {
+    let base = it.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'part';
+    if (/^[0-9]/.test(base)) base = `p_${base}`;
+    let n = base;
+    for (let i = 2; used.has(n); i++) n = `${base}_${i}`;
+    used.add(n);
+    out.set(it.id, n);
+  }
+  return out;
+}
+const r2 = (v) => Math.round(v * 100) / 100 || 0;
+const vec = (v) => `[${r2(v.x)}, ${r2(v.y)}, ${r2(v.z)}]`;
+function roomOf(t, dir) {
+  const m = poseMatrix(t.item);
+  let best = null;
+  for (const o of things.values()) {
+    if (o === t) continue;
+    const g = gaps(t.body, m, o.body, poseMatrix(o.item))[dir];
+    if (g !== null && (!best || g < best.d)) best = { d: g, to: o.item.name };
+  }
+  if (dir === '-z') { const z = boxOf(t).min.z; if (z >= -1e-6 && (!best || z < best.d)) best = { d: Math.max(z, 0), to: 'the floor' }; }
+  return best;
+}
+/** LAYOUT.md and layout.scad as text. Call after the parts are loaded. */
+function describe() {
+  const names = scadNames(), all = [...things.values()], have = all.filter((t) => t.item.role !== 'make'), make = all.filter((t) => t.item.role === 'make');
+  const L = ['# 3D layout', '', 'I placed 3D models of the real parts in one shared space, the way they should sit in the finished thing. Everything here is in that space: millimetres, Z up, the floor at Z = 0, X from left to right, Y from front to back. `layout.png` shows it from four sides.', ''];
+  const table = (list, made) => {
+    L.push(`| Name | Name in layout.scad | Space it takes up, X × Y × Z | Lowest corner | Highest corner |${made ? ' File |' : ''}`, `|---|---|---|---|---|${made ? '---|' : ''}`);
+    for (const t of list) { const b = boxOf(t), s = b.getSize(new THREE.Vector3()); L.push(`| ${t.item.name} | \`${names.get(t.item.id)}\` | ${r2(s.x)} × ${r2(s.y)} × ${r2(s.z)} | ${vec(b.min)} | ${vec(b.max)} |${made ? ` \`${t.item.file}\` |` : ''}`); }
+    L.push('');
+  };
+  L.push('## Parts I have', '', have.length ? 'These exist. They must not be changed, and they stay where I put them unless I say otherwise.' : 'None yet.', '');
+  if (have.length) table(have, false);
+  L.push('The space a part takes up is the box around it. The real shape is usually smaller in places (see the picture): ask me before relying on a detail you cannot see, such as which side a plug goes in.', '');
+  L.push('## Parts being designed', '');
+  if (make.length) table(make, true); else L.push('None yet.', '');
+  L.push('## How it fits right now', '');
+  if (clashes.length) for (const c of clashes) L.push(`- **${nameOf(c.a)} and ${nameOf(c.b)} overlap by ${r2(c.depth)} mm**${c.at ? ` near [${c.at.map(r2).join(', ')}]` : ''}.`);
+  else L.push(all.length > 1 ? '- No parts overlap.' : '- Only one part so far.');
+  for (const t of have) {
+    if (clashes.some((c) => c.a === t.item.id || c.b === t.item.id)) continue;
+    const side = SIDES.map(([d, l]) => { const g = roomOf(t, d); return `${l} ${g ? (g.d < 0.005 ? `touches ${g.to}` : `${r2(g.d)} to ${g.to}`) : 'open'}`; });
+    const under = roomOf(t, '-z');
+    L.push(`- Room around ${t.item.name}: ${side.join('; ')}.${under && under.d > 0.05 ? ` **It hangs ${r2(under.d)} mm above ${under.to}: it needs something to rest on.**` : ''}`);
+  }
+  L.push('');
+  const S = ['// Written by Caliper3D from the 3D layout before every chat message. Do not edit: changes are overwritten.', '// Millimetres, Z up, floor at Z = 0. For each part: the box it takes up in the layout.', '//   NAME_min, NAME_max, NAME_size   and   NAME_box(grow)   a solid of that box, made bigger by "grow" on every side', ''];
+  for (const t of have) {
+    const n = names.get(t.item.id), b = boxOf(t), s = b.getSize(new THREE.Vector3());
+    S.push(`// ${t.item.name}`, `${n}_min = ${vec(b.min)};`, `${n}_max = ${vec(b.max)};`, `${n}_size = ${vec(s)};`, `module ${n}_box(grow = 0) { translate(${n}_min - [grow, grow, grow]) cube(${n}_size + 2 * [grow, grow, grow]); }`, '');
+  }
+  if (have.length) {
+    const b = new THREE.Box3();
+    for (const t of have) b.union(boxOf(t));
+    S.push('// everything I have, together', `parts_min = ${vec(b.min)};`, `parts_max = ${vec(b.max)};`, `parts_size = ${vec(b.getSize(new THREE.Vector3()))};`, `module parts_boxes(grow = 0) { ${have.map((t) => `${names.get(t.item.id)}_box(grow);`).join(' ')} }`, '');
+  }
+  return { md: L.join('\n'), scad: S.join('\n') };
+}
+/** The layout from four sides in one picture (PNG bytes), with everything shown solid and uncut. */
+async function picture() {
+  const { renderer, scene, camera, controls } = gl, keep = { pos: camera.position.clone(), target: controls.target.clone(), near: camera.near, far: camera.far, aspect: camera.aspect, W: gl.W, H: gl.H, solo, on: cut.on };
+  const w = 800, h = 600, sheet = document.createElement('canvas'), g = sheet.getContext('2d');
+  sheet.width = w * 2; sheet.height = h * 2;
+  solo = null; cut.on = false;
+  const hidden = items().filter((i) => i.hidden);
+  for (const i of hidden) i.hidden = false;
+  apply();
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  const shots = [['iso', 'From the front right, above'], ['top', 'Top: X to the right, Y up'], ['front', 'Front: X to the right, Z up'], ['right', 'Right side: Y to the right, Z up']];
+  shots.forEach(([name, label], i) => {
+    look(name);
+    camera.updateMatrixWorld();
+    gl.key.position.copy(camera.position);
+    renderer.render(scene, camera);
+    const x = (i % 2) * w, y = Math.floor(i / 2) * h;
+    g.fillStyle = '#171b22'; g.fillRect(x, y, w, h);
+    g.drawImage(renderer.domElement, x, y, w, h);
+    g.fillStyle = '#dde3ea'; g.font = '600 20px sans-serif'; g.fillText(label, x + 14, y + 30);
+  });
+  g.font = '16px sans-serif';
+  items().forEach((it, i) => { g.fillStyle = it.color; g.fillRect(14, 46 + i * 24, 14, 14); g.fillStyle = '#dde3ea'; g.fillText(`${it.name}${it.role === 'make' ? ' (being designed)' : ''}`, 36, 59 + i * 24); });
+  for (const i of hidden) i.hidden = true;
+  solo = keep.solo; cut.on = keep.on;
+  renderer.setSize(keep.W, keep.H, false);
+  camera.aspect = keep.aspect; camera.near = keep.near; camera.far = keep.far;
+  camera.position.copy(keep.pos); controls.target.copy(keep.target);
+  camera.updateProjectionMatrix();
+  controls.update();
+  apply();
+  const blob = await new Promise((res) => sheet.toBlob(res, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+/** What goes to the chat and into the package about the layout: [] when the layout is empty. */
+export async function packLayout() {
+  if (!host?.job() || !items().length) return [];
+  setup();
+  await sync();
+  if (!things.size) return [];
+  checkFit();
+  const { md, scad } = describe(), enc = new TextEncoder();
+  return [{ name: 'LAYOUT.md', data: enc.encode(md) }, { name: 'layout.scad', data: enc.encode(scad) }, { name: 'layout.png', data: await picture() }];
+}
+/**
+ * The chat built or rebuilt these files of the design folder: bring each STL into the layout as a part to make.
+ * It was designed in layout coordinates, so it goes exactly where its own numbers put it, and is locked there.
+ */
+export async function adopt(files) {
+  if (!host?.job()) return [];
+  const got = [];
+  for (const f of files) {
+    if (!/\.stl$/i.test(f) || /\.print\.stl$/i.test(f)) continue;
+    const file = `design/${f}`;
+    let it = items().find((i) => i.file === file);
+    if (it) it.rev = Date.now(); // same part, new shape: read the file again
+    else {
+      it = { id: uid(), name: pretty(file), file, role: 'make', color: nextColor('make'), unit: 'mm', pos: [0, 0, 0], rot: [0, 0, 0], lock: true, rev: Date.now() };
+      items().push(it);
+    }
+    got.push(it.name);
+  }
+  if (got.length && gl) await sync();
+  else if (got.length) host.dirty();
+  return got;
+}
 
 // --------------------------------------------------------------------- api
 export function init(h) {

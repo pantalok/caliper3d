@@ -58,7 +58,9 @@ function cornersOf(body) {
   return (body.corners = step > 1 ? out.filter((_, i) => i % step === 0) : out);
 }
 
-// Is a point inside the material of a part? Count the walls a ray crosses on its way out: an odd number means inside.
+// Is a point inside the material of a part? Follow a ray out of it and count the walls it leaves through against the
+// walls it enters through: from inside, it leaves once more than it enters. Counting both ways (not just "odd or even")
+// keeps this right for files made of several solids pushed together, where faces lie on each other inside the part.
 // Three rays vote, so one that happens to graze an edge cannot decide it.
 const RAYS = [new THREE.Vector3(0.571, 0.482, 0.665).normalize(), new THREE.Vector3(-0.324, 0.811, -0.487).normalize(), new THREE.Vector3(0.213, -0.642, 0.737).normalize()];
 const ray = new THREE.Ray();
@@ -67,10 +69,14 @@ function inside(bvh, p) {
   for (const d of RAYS) {
     ray.origin.copy(p);
     ray.direction.copy(d);
-    const hits = bvh.raycast(ray, THREE.DoubleSide).map((h) => h.distance).sort((a, b) => a - b);
-    let n = 0, last = -1;
-    for (const h of hits) if (h - last > 1e-6) { n++; last = h; } // an edge shared by two triangles counts once
-    votes += n & 1;
+    const hits = bvh.raycast(ray, THREE.DoubleSide).map((h) => [h.distance, Math.sign(h.face.normal.dot(d))]).filter((h) => h[1]).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+    let out = 0, last = [-1, 0];
+    for (const h of hits) {
+      if (h[0] - last[0] < 1e-6 && h[1] === last[1]) continue; // an edge shared by two triangles of one wall counts once
+      out += h[1];
+      last = h;
+    }
+    if (out > 0) votes++;
   }
   return votes >= 2;
 }

@@ -5,7 +5,7 @@
 import { state as pic, hooks, openImage, setTool, setMode, rotate, uncrop, renderSaved, changed as picChanged, is2D, remove as picRemove, toScreen, amend, splitSize } from './image2d.js';
 import { showBrief } from './brief.js';
 import { init as initAssist, reset as resetAssist, renderNotes, renderChat } from './assist.js';
-import { init as initLayout, reset as resetLayout, render as renderLayout } from './layout.js';
+import { init as initLayout, reset as resetLayout, render as renderLayout, packLayout, adopt as adoptLayout } from './layout.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -993,7 +993,8 @@ export function brief(j, shots, sketch = false) {
 async function pack(progress = () => {}) {
   await flush();
   const list = files.filter((f) => !job.photos[f]?.skip);
-  if (!list.length) throw new Error('there are no photos to pack');
+  const lay = await packLayout();
+  if (!list.length && !lay.length) throw new Error('there are no photos or 3D parts to pack');
   const entries = [], shots = [], enc = new TextEncoder();
   for (let i = 0; i < list.length; i++) {
     const f = list[i], r = rec(f);
@@ -1030,7 +1031,8 @@ async function pack(progress = () => {}) {
       im.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(pv.svg)}`;
     }) });
   }
-  const text = brief(job, shots, !!pv);
+  entries.push(...lay);
+  const text = brief(job, shots, !!pv) + (lay.length ? '\n## 3D layout\n\nI also placed 3D models of the real parts in one shared space: read `LAYOUT.md` and look at `layout.png`. `layout.scad` has the same places as OpenSCAD variables.\n' : '');
   const data = { ...job, photos: undefined, last: undefined, chat: undefined, notes: undefined, packed: shots.map(({ rows, ...s }) => ({ ...s, marks: rows })) };
   entries.unshift({ name: 'BRIEF.md', data: enc.encode(text) }, { name: 'job.json', data: enc.encode(JSON.stringify(data, null, 1)) });
   return { entries, text };
@@ -1056,12 +1058,19 @@ async function build() {
 }
 $('#job-build').addEventListener('click', build);
 
-initAssist({ job: () => job, dir: () => dir, dirty, pack, toast });
+initAssist({
+  job: () => job, dir: () => dir, dirty, pack, toast,
+  /** The chat wrote these files into the design folder: new STLs join the 3D layout. Resolves to the names of the parts placed. */
+  built: (made) => adoptLayout(made),
+  showLayout: () => setView('layout'),
+});
 initLayout({
   job: () => job, dir: () => dir, dirty, toast, busy,
   /** 3D files in the job folder as they are now (the chat may have built new ones). */
   refresh: async () => { const j = await (await fetch(`api/pics?dir=${encodeURIComponent(dir)}`)).json(); return (models = j.models || []); },
   measure: (path) => document.dispatchEvent(new CustomEvent('caliper-open-model', { detail: { path } })),
+  /** Open the chat as a window on the right of the layout, so both stay in view. */
+  chat: () => { const vp = $('#viewport').getBoundingClientRect(); setFloat('chat', true, floats.chat || { x: vp.right - 440, y: vp.top + 56, w: 430, h: vp.height - 120 }); $('#chat-input').focus(); },
 });
 
 /** For the console and automated checks. */

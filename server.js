@@ -137,7 +137,7 @@ function jpegCopy(file, max) {
 /** What a job may write inside its folder: the job file and the zipped package. */
 // ---- chat: talks to Claude through the Claude Code program on this computer, so it uses the
 // sign-in (and subscription) the user already has there. No key is stored or handled here.
-const CHAT_FILE = /^(BRIEF\.md|job\.json|assembly\.png|photos\/(clean\/)?[\w-]{1,120}\.jpg)$/;
+const CHAT_FILE = /^(BRIEF\.md|job\.json|assembly\.png|LAYOUT\.md|layout\.png|layout\.scad|photos\/(clean\/)?[\w-]{1,120}\.jpg)$/;
 const CHAT_SYSTEM = `You are the design helper inside Caliper3D, a small app for preparing photos and hand measurements so that a 3D-printable part can be designed from them.
 
 The current folder holds the user's job as it stands right now: BRIEF.md (read it first), job.json, assembly.png (a cross-section sketch of how the pieces connect, if there is one) and photos/ (the user's photos with their markings; photos/clean/ has unmarked copies). Look at the photos when a question depends on shape.
@@ -149,13 +149,15 @@ Your job in this chat: help the user get the job complete and unambiguous enough
 Write for someone who is not a CAD expert: plain words, short answers, short bullet lists, one or two questions at a time. Sizes typed by the user are measured on the real object and are the truth; never read a size off a photo.`;
 const APP_TABS = 'the Photos tab (box a part, the Size tool to type a measurement on the photo), the Assembly tab (pieces to make and how they connect) or the Notes tab (free notes for the designer)';
 /** What the chat may do, told to it in words; the same limits are enforced by the tool permissions below. */
-function chatSystem(can, dir) {
+function chatSystem(can, dir, layout) {
   const access = can === 'read'
     ? `You cannot change the job yourself. When something needs changing, say where in the app to do it: ${APP_TABS}. If the user asks you to edit their notes or write files, tell them to set "Can" under the message box to "Edit notes and folder".`
     : `You can change the user's notes: edit NOTES.md in the current folder (Markdown: headings, bullet lists, bold) and the app puts your text into the Notes tab. Keep what the user wrote unless they ask you to replace it, and say in a line what you changed. You can read the user's own folder for this job, ${dir}, and you can create and edit files in its "design" folder, ${path.join(dir, DESIGN_DIR)} (for example an OpenSCAD .scad file or a written design plan); say which files you wrote. Nothing else can be changed by you: not the photos, not the other files in the current folder, and you cannot run programs. Boxes, sizes and connections are changed by the user in the app: ${APP_TABS}.`;
   const web = can === 'web' || can === 'make' ? '\n\nYou can search the web, for example for the published size of a standard part. Say where a number came from, and treat it as a hint: the user\'s own measurement wins.' : '';
   const make = can === 'make' || can === 'cad' ? `\n\nYou can make the CAD files yourself. Write the design as an OpenSCAD file in the design folder (millimetres; every size from the brief as a named variable at the top, with a comment saying where it came from; fit clearances as their own variables; $fn of 96 or more on round parts; the part lying the way it should be printed, flat on Z = 0, no supports where it can be avoided). Then call the build tool with the file name: it writes the STL next to it and tells you the overall size and volume, or the errors. Fix errors and build again, and compare the reported size with what you meant before you say it is done. text() does not work, so do not engrave labels; put the size in the file name instead (ring-miter-40.5.scad). The build tool is the only thing you can run. Do not design from sizes you had to guess: ask first, or build only the test pieces the user asked for. When done, say which STL files to open in Cura and what to check on the print.` : '';
-  return CHAT_SYSTEM.replace('@ACCESS@', access + web + make);
+  // a job with a 3D layout: real parts placed in one space, and new parts designed around them in that same space
+  const lay = !layout ? '' : `\n\nThis job has a 3D layout: LAYOUT.md (read it after BRIEF.md) lists the 3D models of the real parts the user placed in one shared space, where each one sits, and how everything fits right now; layout.png shows it from four sides. The user sees that layout on screen next to this chat, can cut it open and read gaps off it, and moves the parts by hand. You cannot move parts: when something should sit elsewhere, say which part, which way and how far.${can === 'make' || can === 'cad' ? ` Design new parts in the layout's own coordinates, in the place where they belong among the user's parts, not at the origin and not laid down for printing: the app shows each STL you build inside the layout exactly where its numbers put it. Start the file with include <layout.scad> (it is in the design folder, rewritten from the layout before every message): it gives every part's box as NAME_min, NAME_max, NAME_size and a solid NAME_box(grow), with the names listed in LAYOUT.md. Take positions and sizes from those variables instead of typing numbers, so the design follows when the user moves a part. After every build the build tool reports how the new part fits each part of the layout: any overlap, and the room left on every side. An overlap means it does not fit: fix it and build again before you answer. Read the room numbers too: they must match the clearance you intended, and a part with room below it and nothing under it needs a ledge, posts or a floor to rest on. If a part does not print well the way it sits in the layout (a lid, for example), give the file a switch "for_print = false;" near the top and turn or move the part when it is true: the tool then also writes NAME.print.stl for the slicer. One .scad file per printed part.` : ''} The models are only as exact as whoever drew them, and they do not show cables, plugs that stick out or which side must stay reachable: ask about those before you rely on them.`;
+  return CHAT_SYSTEM.replace('@ACCESS@', access + web + make) + lay;
 }
 const DESIGN_DIR = 'design';
 const CHAT_MODELS = new Set(['fable', 'opus', 'sonnet', 'haiku']);
@@ -240,6 +242,8 @@ function chatRoute(req, res, url) {
       work = fs.realpathSync(ctx);
       real = fs.realpathSync(dir);
       if (edit) fs.mkdirSync(path.join(real, DESIGN_DIR), { recursive: true });
+      // the layout as OpenSCAD variables goes into the design folder, where the designs that include it are built
+      if (edit && fs.existsSync(path.join(work, 'layout.scad'))) fs.copyFileSync(path.join(work, 'layout.scad'), path.join(real, DESIGN_DIR, 'layout.scad'));
     } catch (e) {
       return json(res, 500, { error: e.message });
     }
@@ -258,7 +262,7 @@ function chatRoute(req, res, url) {
     const argv = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--restricted', ...(mcp ? [] : ['--safe-mode']) /* safe mode would also drop the build tool; the tool list is what limits it */, '--strict-mcp-config', '--tools', tools.join(','), '--allowedTools', ...allow, '--permission-prompts', 'none',
       // the prompt says what it may do, and that can change between messages, so it is not frozen at the first one
-      '--system-prompt', chatSystem(can, real), '--system-prompt-snapshot', 'off'];
+      '--system-prompt', chatSystem(can, real, fs.existsSync(path.join(work, 'LAYOUT.md'))), '--system-prompt-snapshot', 'off'];
     if (edit) argv.push('--add-dir', real);
     if (mcp) argv.push('--mcp-config', JSON.stringify(mcp));
     if (CHAT_MODELS.has(msg.model)) argv.push('--model', msg.model);
