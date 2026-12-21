@@ -362,7 +362,7 @@
     <button id="help-close" title="Close (Esc)" aria-label="Close help">×</button>
   </header>
   <nav id="help-nav">
-    <a href="#" data-go="h-ai">Box brief: start here</a><a href="#" data-go="h-open">Open</a><a href="#" data-go="h-3d">3D view</a><a href="#" data-go="h-measure">3D measure</a><a href="#" data-go="h-align">Straight distances</a><a href="#" data-go="h-display">Grid &amp; display</a><a href="#" data-go="h-2d">2D picture</a><a href="#" data-go="h-job">Job</a><a href="#" data-go="h-setup">Set up chat &amp; CAD</a><a href="#" data-go="h-keys">All keys</a>
+    <a href="#" data-go="h-ai">Box brief: start here</a><a href="#" data-go="h-open">Open</a><a href="#" data-go="h-3d">3D view</a><a href="#" data-go="h-measure">3D measure</a><a href="#" data-go="h-align">Straight distances</a><a href="#" data-go="h-display">Grid &amp; display</a><a href="#" data-go="h-2d">2D picture</a><a href="#" data-go="h-job">Job</a><a href="#" data-go="h-layout">3D layout</a><a href="#" data-go="h-setup">Set up chat &amp; CAD</a><a href="#" data-go="h-keys">All keys</a>
   </nav>
   <div id="help-body">
     <p id="help-none" class="muted" hidden>Nothing matches that search.</p>
@@ -492,6 +492,24 @@
         <li><b>Photos</b>: pick one in the strip (<kbd>←</kbd> <kbd>→</kbd>), tick the parts it shows, choose the kind of view, crop, turn and mark it up. Photos you leave out are skipped.</li>
         <li><b>Build package for the AI…</b> writes a zip into the folder with <code>BRIEF.md</code>, <code>job.json</code> and the prepared photos. Give that zip to the AI.</li>
         <li>Typed sizes are what the AI is told to trust. Sizes scaled from a photo are marked as estimates.</li>
+      </ul>
+    </section>
+
+    <section id="h-layout"><h3>3D layout: design a box or mount around parts you have</h3>
+      <p>For a part that must fit real things you have 3D files of: a board, an antenna, a battery. The <b>3D</b> tab of a job. A folder with only 3D files can be a job too: <b>Start a job from N 3D files here</b>.</p>
+      <ul>
+        <li><b>Add parts</b>: <b>+ Add a 3D part…</b>, or drop STL or STEP files on the layout. They are copied into the job's <code>components</code> folder. 3D files already in the folder are listed under <b>Also in this folder</b> with an <b>Add</b> button.</li>
+        <li><b>One space</b>: everything is in millimetres with Z up and the floor at Z = 0. The squares on the floor are 10 mm.</li>
+        <li><b>Parts list</b>: <b>Parts you have</b> are real and never change; <b>Parts to make</b> are being designed. On each row: <b>Only</b> shows that part alone, the dashed square makes it see-through, the eye hides it. <b>Show all</b> brings everything back.</li>
+        <li><b>Move a part</b>: click it, then drag it across the floor. <kbd>Shift</kbd>-drag lifts it. Arrow keys nudge 1 mm (<kbd>Shift</kbd> 10 mm, <kbd>Alt</kbd> 0.1 mm), <kbd>PageUp</kbd> <kbd>PageDown</kbd> move it up and down. Dragging anywhere else turns the view. <b>Snap 1 mm</b> lands parts on whole millimetres; hold <kbd>Alt</kbd> to place freely.</li>
+        <li><b>Selected part</b> panel: <b>Turn a quarter</b> about X, Y or Z (<kbd>Shift</kbd>-click turns the other way); <b>Slide until it touches</b> pushes it against the next part, and <b>↓ down</b> drops it onto the part below or the floor; type where its lowest corner should be; <b>Lock in place</b>; <b>Measure it…</b> opens the part alone in the measuring view.</li>
+        <li><b>Fit</b>: parts that sink into each other turn red, with a red ball at the deepest point, and the label at the top left says which and by how much. Parts that only touch are fine. <b>Room around it</b> shows how far the selected part can go each way before it meets another.</li>
+        <li><b>Undo</b> (<kbd>⌘Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd>) takes back any change to the layout; <kbd>Delete</kbd> removes the selected part from the layout (its file stays).</li>
+        <li><b>Cut open</b> slices the 3D view along a flat plane so you can look inside; cut faces are filled in each part's colour. Choose <b>Top (XY)</b>, <b>Front (XZ)</b> or <b>Side (YZ)</b>, move the cut with the slider or type the position, and <b>Flip</b> keeps the other side.</li>
+        <li><b>+ slice</b> puts a flat drawing of the cut next to the 3D view; <b>+ 3 slices</b> shows top, front and side together. Point at a gap or a wall in a slice to read its size across and up-down. Scroll over a slice to move its cut. With three slices, drag a dashed line to move the cut it stands for.</li>
+        <li><b>Ask the chat to design a part…</b> opens the chat beside the layout. Set <b>Can</b> to <i>Edit + build CAD files</i>. The chat sees every part where you put it, designs the new part in the same space, and each build is checked against your parts: it is told about any overlap and the room on every side, and has to fix overlaps before it answers. The built part appears under <b>Parts to make</b>, locked where it was designed. Ask for changes in the same chat and the part updates in place.</li>
+        <li>The file for your slicer is the STL in the job's <code>design</code> folder. If the part prints better turned over, the chat also writes <code>NAME.print.stl</code>.</li>
+        <li>A downloaded model is only as exact as whoever drew it, and shows no cables or plugs. Tell the chat what must stay reachable.</li>
       </ul>
     </section>
 
