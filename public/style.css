@@ -660,3 +660,25 @@ body.lay #app { grid-template-columns: 264px minmax(0, 1fr) 0; }
 body.lay #right { display: none; }
 #job-start { height: auto; min-height: 28px; white-space: normal; line-height: 1.25; padding: 5px 8px; }
 #job-start.lead { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+/* 3D layout: calmer panels */
+#lay-sel p.note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+#lay-sel details.more, #lay-found-box { font-size: 12px; }
+#lay-sel details.more summary, #lay-found-box summary { cursor: pointer; color: var(--muted); padding: 3px 0; }
+#lay-sel details.more[open] { display: flex; flex-direction: column; gap: 7px; }
+#lay-found-box { margin-top: 6px; }
+#lay-found-box ul { margin-top: 5px; }
+#lay-cut { flex-wrap: wrap; row-gap: 5px; }
+#lay-cut .cut-where { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#lay-cut .cut-where[hidden] { display: none; }
+#lay-cut .group-label { font-size: 11px; color: var(--muted); }
+.sl-pick button { height: 22px; padding: 0 8px; font-size: 11.5px; }
+#chat details.work { margin: 6px 0 4px; font-size: 12.5px; color: var(--muted); }
+#chat details.work > summary { cursor: pointer; }
+#chat details.work ol { margin: 6px 0 0; padding-left: 22px; }
+#chat details.work li { margin: 2px 0; }
+#chat details.work li.bad { color: #ffb4bb; }
+#chat details.work li summary { cursor: pointer; }
+#chat details.work pre { margin: 4px 0 6px; padding: 8px 10px; max-height: 260px; overflow: auto; border-radius: 6px; background: #12161c; border: 1px solid var(--line); color: var(--text); font: 11.5px/1.45 var(--mono); white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+#lay-cut .group-label { display: inline !important; text-transform: none; letter-spacing: 0; margin: 0 2px 0 4px; }
+#lay-cut .grp { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; margin-right: 6px; }
+#lay-hint { bottom: auto; top: 10px; left: auto; right: 100px; transform: none; }

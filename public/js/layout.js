@@ -584,10 +584,10 @@ function list() {
   $('#lay-all').disabled = !solo && !all.some((i) => i.hidden || i.ghost);
   const loose = found.filter((f) => !all.some((i) => i.file === f) && !/\.print\.stl$/i.test(f));
   $('#lay-found-box').hidden = !loose.length;
+  $('#lay-found-box summary').textContent = `${loose.length} more 3D file${loose.length > 1 ? 's' : ''} in this folder`;
   $('#lay-found').innerHTML = loose.map((f) => `<li><span class="nm" title="${esc(f)}">${esc(f)}</span><button class="mini" data-file="${esc(f)}">Add</button></li>`).join('');
   const it = item(selected);
-  $('#lay-hint').hidden = !it;
-  if (it) $('#lay-hint').textContent = it.lock ? `${it.name} is locked in place` : 'Drag the part to move it · Shift-drag lifts it · arrow keys nudge 1 mm';
+  $('#lay-hint').hidden = !it || !!it.lock;
   fitChip();
   steps();
 }
@@ -597,19 +597,24 @@ function detail() {
   el.hidden = !it;
   if (!it) return;
   const dir = (d, label, title) => `<button data-slide="${d}" title="${title}">${label}</button>`;
-  el.innerHTML = `<h3>Selected part</h3>
-    <input id="lay-name" type="text" spellcheck="false" autocomplete="off" value="${esc(it.name)}" aria-label="Name of this part" title="The name you and the chat use for this part">
-    <div class="seg wide" id="lay-role"><button data-role="have" class="${it.role !== 'make' ? 'on' : ''}" title="A real thing that exists and must not change">I have this</button><button data-role="make" class="${it.role === 'make' ? 'on' : ''}" title="A part that is being designed and will be printed">To make</button></div>
+  // a locked part shows no move buttons at all: greyed-out ones only raise the question of why they do not work
+  const move = it.lock ? `<p class="note">${it.role === 'make' ? 'The chat built this part in this spot, so it stays where it was designed.' : 'Locked: it stays where it is.'} Untick the box to move it by hand.</p>` : `
     <div class="sub" title="Hold Shift to turn the other way">Turn a quarter</div>
     <div class="row three"><button data-turn="0" title="Tip it over, front to back">about X</button><button data-turn="1" title="Tip it over, side to side">about Y</button><button data-turn="2" title="Spin it on the floor">about Z</button></div>
     <div class="sub">Slide until it touches</div>
     <div class="row three">${dir('-x', '← X', 'Slide towards −X until it touches another part')}${dir('-y', '← Y', 'Slide towards −Y until it touches another part')}${dir('-z', '↓ down', 'Drop it onto the part below, or onto the floor')}${dir('+x', 'X →', 'Slide towards +X until it touches another part')}${dir('+y', 'Y →', 'Slide towards +Y until it touches another part')}${dir('+z', '↑ up', 'Lift it until it touches the part above')}</div>
     <div class="sub" title="Where the lowest corner of the space it takes up sits, in mm">Its lowest corner is at</div>
-    <div class="row three xyz"><label>X<input type="number" step="1" data-corner="0"></label><label>Y<input type="number" step="1" data-corner="1"></label><label>Z<input type="number" step="1" data-corner="2"></label></div>
+    <div class="row three xyz"><label>X<input type="number" step="1" data-corner="0"></label><label>Y<input type="number" step="1" data-corner="1"></label><label>Z<input type="number" step="1" data-corner="2"></label></div>`;
+  el.innerHTML = `<h3>Selected part</h3>
+    <input id="lay-name" type="text" spellcheck="false" autocomplete="off" value="${esc(it.name)}" aria-label="Name of this part" title="The name you and the chat use for this part">
     <div id="lay-live"></div>
     <label class="check" title="A locked part cannot be moved by dragging, sliding or the arrow keys"><input type="checkbox" id="lay-lock"${it.lock ? ' checked' : ''}> Lock in place</label>
-    <label class="pick" title="What one unit in the file stands for. Change it if the part shows up far too big or too small">File is in <select id="lay-unit">${Object.keys(UNIT).map((u) => `<option${u === (it.unit || 'mm') ? ' selected' : ''}>${u}</option>`).join('')}</select></label>
-    <div class="row"><button id="lay-measure" title="Open this part alone in the measuring view: distances, holes, wall thickness">Measure it…</button><button id="lay-remove" title="Take this part out of the layout (Delete). Its file stays in the job folder">Remove</button></div>`;
+    ${move}
+    <div class="row"><button id="lay-measure" title="Open this part alone in the measuring view: distances, holes, wall thickness">Measure it…</button><button id="lay-remove" title="Take this part out of the layout (Delete). Its file stays in the job folder">Remove</button></div>
+    <details class="more"><summary>More</summary>
+      <div class="seg wide" id="lay-role"><button data-role="have" class="${it.role !== 'make' ? 'on' : ''}" title="A real thing that exists and must not change">I have this</button><button data-role="make" class="${it.role === 'make' ? 'on' : ''}" title="A part that is being designed and will be printed">To make</button></div>
+      <label class="pick" title="What one unit in the file stands for. Change it if the part shows up far too big or too small">File is in <select id="lay-unit">${Object.keys(UNIT).map((u) => `<option${u === (it.unit || 'mm') ? ' selected' : ''}>${u}</option>`).join('')}</select></label>
+    </details>`;
   live();
 }
 const SIDES = [['-x', '−X'], ['+x', '+X'], ['-y', '−Y'], ['+y', '+Y'], ['-z', 'below'], ['+z', 'above']];
@@ -620,7 +625,6 @@ function live() {
   const b = boxOf(t), hit = clashes.filter((c) => c.a === selected || c.b === selected);
   const turned = (t.item.rot || []).some((r) => Math.abs(r) > 1e-6);
   for (const inp of document.querySelectorAll('#lay-sel [data-corner]')) if (document.activeElement !== inp) inp.value = Math.round(b.min.getComponent(+inp.dataset.corner) * 100) / 100;
-  for (const x of document.querySelectorAll('#lay-sel [data-turn], #lay-sel [data-slide], #lay-sel [data-corner]')) x.disabled = !!t.item.lock;
   const fit = hit.length ? `<p class="bad">Overlaps ${hit.map((c) => `${esc(nameOf(c.a === selected ? c.b : c.a))} by ${mm(c.depth)} mm`).join(', ')}</p>`
     : room ? `<div class="sub" title="How far it can go each way before it meets another part (or the floor, going down)">Room around it (mm)</div><div class="room">${SIDES.map(([d, l]) => `<span><i>${l}</i><b>${room[d] === null ? 'open' : room[d] < 0.005 ? 'touches' : mm(room[d])}</b></span>`).join('')}</div>` : '';
   el.innerHTML = `<dl><dt>Size</dt><dd>${mm(t.size.x)} × ${mm(t.size.y)} × ${mm(t.size.z)} mm</dd>${turned ? `<dt title="The space it takes up as it is turned now, along X, Y and Z">As turned</dt><dd>${mm(b.max.x - b.min.x)} × ${mm(b.max.y - b.min.y)} × ${mm(b.max.z - b.min.z)} mm</dd>` : ''}</dl>${fit}`;
@@ -662,7 +666,7 @@ $('#lay-side').addEventListener('change', (e) => {
   if (!it) return;
   if (el.id === 'lay-name') { it.name = el.value.trim() || it.name; commit(); list(); }
   else if (el.id === 'lay-unit') { it.unit = el.value; it.pos = null; broken.delete(it.id); sync(); }
-  else if (el.id === 'lay-lock') { it.lock = el.checked; commit(); apply(); list(); live(); }
+  else if (el.id === 'lay-lock') { it.lock = el.checked; commit(); apply(); list(); detail(); }
   else if (el.dataset.corner) setCorner(+el.dataset.corner, parseFloat(el.value));
 });
 $('#lay-add').addEventListener('click', () => $('#lay-file').click());

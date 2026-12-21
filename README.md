@@ -198,12 +198,14 @@ It is the **3D** tab of a job; a folder holding only 3D files can be a job too.
 2. **Place them.** Click a part and drag it; Shift-drag lifts it; the panel on the left turns it a quarter, slides it
    until it touches the next part, or takes typed positions. Everything is in millimetres, Z up, floor at Z = 0.
    Parts that sink into each other turn red and the overlap is given in mm. Undo covers every change.
-3. **Look inside.** *Cut open* slices the 3D view on the top (XY), front (XZ) or side (YZ) plane. *+ slice* and
-   *+ 3 slices* add flat drawings of the cut; point at a gap or a wall to read its size.
+3. **Look inside.** *Cut open* slices the 3D view on the top (XY), front (XZ) or side (YZ) plane. *Flat slices* adds
+   one or all three flat drawings of the cut; point at a gap or a wall to read its size.
 4. **Ask the chat for the part.** *Ask the chat to design a part…* opens the chat next to the layout. With *Can* set to
    *Edit + build CAD files* it designs in the layout's own coordinates, and every build comes back with a fit report
    (overlaps, and the room left around each of your parts) that it has to act on. The result appears in the layout
    where it belongs. Ask for changes in the same chat and it updates in place.
+   *How it got there* under each answer shows its steps and fit reports; the same record is kept in
+   `design/chat-log.md` next to the `.scad` design.
 
 The chat is told where each part sits and the box it takes up (`LAYOUT.md`, `layout.png` and `design/layout.scad`),
 not the fine detail of a model, so say what must stay reachable: plugs, cables, buttons. The fit checks are in

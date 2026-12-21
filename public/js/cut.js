@@ -113,12 +113,10 @@ export function applyCut() {
 
 // ------------------------------------------------------------------- the bar
 function bar() {
-  const [lo, hi] = range(cut.axis), v = cut.pos[cut.axis], used = cut.on || cut.panes > 0;
-  $('#cut-on').classList.toggle('on', cut.on);
-  for (const b of document.querySelectorAll('#cut-axis button')) b.classList.toggle('on', +b.dataset.axis === cut.axis);
+  const [lo, hi] = range(cut.axis), v = cut.pos[cut.axis];
+  for (const b of document.querySelectorAll('#cut-axis button')) b.classList.toggle('on', +b.dataset.axis === (cut.on ? cut.axis : -1));
   for (const b of document.querySelectorAll('#cut-panes button')) b.classList.toggle('on', +b.dataset.panes === cut.panes);
-  for (const el of document.querySelectorAll('#lay-cut .when-on')) el.hidden = !used;
-  $('#cut-flip').hidden = !cut.on;
+  for (const el of document.querySelectorAll('#lay-cut .when-on')) el.hidden = !cut.on; // each flat slice has its own position box
   $('#cut-flip').classList.toggle('on', cut.flip);
   const s = $('#cut-pos'), n = $('#cut-num');
   s.min = lo; s.max = hi; s.step = 0.5;
@@ -153,7 +151,8 @@ function layoutPanes() {
     const el = document.createElement('div');
     el.className = 'slice';
     el.dataset.axis = axis;
-    el.innerHTML = `<div class="sl-head"><b style="color:${AXC[axis]}" title="Cut the 3D view along this slice">${VIEW[axis].name} (${VIEW[axis].pair})</b><span class="muted">cut at ${VIEW[axis].across} =</span><input type="number" step="0.5" aria-label="Cut position in mm"><span class="muted">mm</span></div><svg xmlns="http://www.w3.org/2000/svg"></svg><div class="sl-foot"><span class="sl-read"></span><span class="sl-tip muted">Squares are 10 mm · point at a gap or a wall to read it · scroll to move the cut</span></div>`;
+    const pick = want.length === 1 ? `<span class="seg sl-pick">${[2, 1, 0].map((a) => `<button data-pick="${a}" class="${a === axis ? 'on' : ''}" title="Show the ${VIEW[a].name.toLowerCase()} slice (${VIEW[a].pair})">${VIEW[a].name}</button>`).join('')}</span>` : `<b style="color:${AXC[axis]}" title="Cut the 3D view open along this slice">${VIEW[axis].name} (${VIEW[axis].pair})</b>`;
+    el.innerHTML = `<div class="sl-head">${pick}<span class="muted">cut at ${VIEW[axis].across} =</span><input type="number" step="0.5" aria-label="Cut position in mm"><span class="muted">mm</span></div><svg xmlns="http://www.w3.org/2000/svg"></svg><div class="sl-foot"><span class="sl-read"></span><span class="sl-tip muted">Squares are 10 mm · point at a gap or a wall to read it · scroll to move the cut</span></div>`;
     view.append(el);
     panes.set(axis, { el, svg: el.querySelector('svg'), parts: [], k: 1 });
   }
@@ -208,7 +207,7 @@ function at(p, e) {
  * between the two outlines either side of it. In a gap that is the gap; inside a part it is the wall thickness.
  */
 function span(p, u, v, along) {
-  let lo = -Infinity, hi = Infinity, inside = false;
+  let lo = -Infinity, hi = Infinity, inside = false, name = '';
   const a = along, b = 1 - along, c = [u, v];
   for (const part of p.parts) {
     let left = 0;
@@ -219,9 +218,9 @@ function span(p, u, v, along) {
       const x = p1[a] + ((c[b] - p1[b]) / (p2[b] - p1[b])) * (p2[a] - p1[a]);
       if (x < c[a]) { left++; if (x > lo) lo = x; } else if (x < hi) hi = x;
     }
-    if (left & 1) inside = true;
+    if (left & 1) { inside = true; name = part.name; }
   }
-  return Number.isFinite(lo) && Number.isFinite(hi) ? { lo, hi, inside } : null;
+  return Number.isFinite(lo) && Number.isFinite(hi) ? { lo, hi, inside, name } : null;
 }
 function measure(p, e) {
   const [u, v] = at(p, e), g = p.svg.querySelector('.meas'), read = p.el.querySelector('.sl-read'), [iu, iv] = SLICE_AXES[+p.el.dataset.axis];
@@ -233,7 +232,8 @@ function measure(p, e) {
   if (w) s += `<path class="${w.inside ? 'wall' : 'gap'}" d="M${u} ${w.lo}V${w.hi}M${u - t} ${w.lo}h${2 * t}M${u - t} ${w.hi}h${2 * t}"/>${label(u + 16 * p.k, (w.lo + w.hi) / 2 - 4 * p.k, mm(w.hi - w.lo), w.inside ? 'wall' : 'gap')}`;
   g.innerHTML = s;
   const what = (m) => (m ? `${m.inside ? 'wall' : 'gap'} ${mm(m.hi - m.lo)} mm` : '');
-  read.textContent = `${'XYZ'[iu]} ${mm(u)}  ${'XYZ'[iv]} ${mm(v)}${h ? `   ↔ ${what(h)}` : ''}${w ? `   ↕ ${what(w)}` : ''}`;
+  const on = (h || w)?.inside ? (h?.name || w?.name) : '';
+  read.textContent = `${on ? `${on}   ` : ''}${'XYZ'[iu]} ${mm(u)}  ${'XYZ'[iv]} ${mm(v)}${h ? `   ↔ ${what(h)}` : ''}${w ? `   ↕ ${what(w)}` : ''}`;
 }
 
 // -------------------------------------------------------------------- events
@@ -242,9 +242,8 @@ export function initCut(c) {
   $('#lay-cut').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.id === 'cut-on') cut.on = !cut.on;
-    else if (b.id === 'cut-flip') cut.flip = !cut.flip;
-    else if (b.dataset.axis) cut.axis = +b.dataset.axis;
+    if (b.id === 'cut-flip') cut.flip = !cut.flip;
+    else if (b.dataset.axis) { cut.on = +b.dataset.axis >= 0; if (cut.on) cut.axis = +b.dataset.axis; }
     else if (b.dataset.panes) { cut.panes = +b.dataset.panes; layoutPanes(); ctx.refit(); } // the 3D view changes size: keep everything in it
     else return;
     ctx.refresh();
@@ -254,7 +253,11 @@ export function initCut(c) {
   const view = $('#lay-view');
   const paneOf = (e) => { const el = e.target.closest?.('.slice'); return el ? panes.get(+el.dataset.axis) : null; };
   view.addEventListener('change', (e) => { const p = paneOf(e); if (p && e.target.matches('input')) setPos(+p.el.dataset.axis, parseFloat(e.target.value)); });
-  view.addEventListener('click', (e) => { const p = paneOf(e); if (p && e.target.closest('.sl-head b')) { cut.axis = +p.el.dataset.axis; cut.on = true; ctx.refresh(); } });
+  view.addEventListener('click', (e) => {
+    const p = paneOf(e), pick = e.target.closest('[data-pick]');
+    if (p && pick) { cut.axis = +pick.dataset.pick; ctx.refresh(); }
+    else if (p && e.target.closest('.sl-head b')) { cut.axis = +p.el.dataset.axis; cut.on = true; ctx.refresh(); }
+  });
   view.addEventListener('wheel', (e) => {
     const p = paneOf(e);
     if (!p || e.target.closest('input')) return;

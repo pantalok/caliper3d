@@ -194,11 +194,11 @@
         <ul id="lay-have" class="lay-list"></ul>
         <h3>Parts to make <span id="lay-nmake" class="muted"></span></h3>
         <ul id="lay-make" class="lay-list"></ul>
-        <div id="lay-found-box" hidden>
-          <h3 title="3D files that are in this job's folder but not in the layout">Also in this folder</h3>
-          <ul id="lay-found" class="lay-list"></ul>
-        </div>
         <div id="lay-sel" hidden></div>
+        <details id="lay-found-box" hidden>
+          <summary title="3D files that are in this job's folder but not in the layout"></summary>
+          <ul id="lay-found" class="lay-list"></ul>
+        </details>
         <span class="spacer"></span>
         <button id="lay-chat" class="wide" title="Open the chat next to the layout and ask for a box, a mount or a change. It sees the parts where you put them">Ask the chat to design a part…</button>
       </div>
@@ -207,7 +207,7 @@
         <canvas id="lay-gl"></canvas>
         <div id="lay-tip" hidden></div>
         <div id="lay-bar" class="floatbar" role="toolbar" aria-label="View">
-          <button data-look="iso" title="Bring everything into view">Fit</button>
+          <button data-look="iso" title="Back to the starting view: everything in view, seen from the front right">⌂ Home</button><button data-look="same" title="Bring everything into view without turning">Fit</button>
           <span class="sep"></span>
           <button data-look="top" title="Look straight down">Top</button><button data-look="front" title="Look from the front">Front</button><button data-look="right" title="Look from the right">Right</button>
           <span class="sep"></span>
@@ -218,16 +218,13 @@
           <button id="lay-snap" class="toggle on" title="Dragged parts land on whole millimetres. Hold Alt while dragging to place freely">Snap 1 mm</button>
         </div>
         <div id="lay-fit" hidden></div>
-        <div id="lay-hint" hidden></div>
+        <div id="lay-hint" hidden>Drag the part to move it · Shift-drag lifts it</div>
         <div id="lay-cut" class="floatbar" role="toolbar" aria-label="Look inside">
-          <button id="cut-on" class="toggle" title="Cut the 3D view open along a flat plane to look inside">Cut open</button>
-          <div class="seg" id="cut-panes" title="Flat drawings of the cut, next to the 3D view"><button data-panes="0" title="Only the 3D view">3D</button><button data-panes="1" title="The 3D view and one flat slice">+ slice</button><button data-panes="3" title="The 3D view with the top, front and side slices together">+ 3 slices</button></div>
-          <span class="sep when-on" hidden></span>
-          <div class="seg when-on" id="cut-axis" hidden><button data-axis="2" title="A level cut, seen from the top: shows X and Y">Top (XY)</button><button data-axis="1" title="An upright cut, seen from the front: shows X and Z">Front (XZ)</button><button data-axis="0" title="An upright cut, seen from the side: shows Y and Z">Side (YZ)</button></div>
-          <span class="when-on" id="cut-at" hidden></span>
-          <input class="when-on" id="cut-pos" type="range" aria-label="Where the cut is" hidden>
-          <input class="when-on" id="cut-num" type="number" step="0.5" aria-label="Where the cut is, in mm" hidden><span class="when-on muted" hidden>mm</span>
-          <button id="cut-flip" class="toggle" title="Keep the other side of the cut" hidden>Flip</button>
+          <span class="grp"><span class="group-label" title="Cut the 3D view open along a flat plane to look inside">Cut open</span>
+          <div class="seg" id="cut-axis"><button data-axis="-1" title="The 3D view whole, nothing cut away">Off</button><button data-axis="2" title="A level cut, seen from the top (the XY plane)">Top</button><button data-axis="1" title="An upright cut, seen from the front (the XZ plane)">Front</button><button data-axis="0" title="An upright cut, seen from the side (the YZ plane)">Side</button></div></span>
+          <span class="cut-where when-on" hidden><span id="cut-at"></span><input id="cut-pos" type="range" aria-label="Where the cut is"><input id="cut-num" type="number" step="0.5" aria-label="Where the cut is, in mm"><span class="muted">mm</span><button id="cut-flip" class="toggle" title="Keep the other side of the cut">Flip</button></span>
+          <span class="grp"><span class="group-label" title="Flat drawings of a cut, next to the 3D view. Point at a gap or a wall in one to read its size">Flat slices</span>
+          <div class="seg" id="cut-panes"><button data-panes="0" title="Only the 3D view">Off</button><button data-panes="1" title="One flat slice next to the 3D view">One</button><button data-panes="3" title="Top, front and side slices together">All three</button></div></span>
         </div>
         <div id="lay-empty" class="empty"><div class="empty-card"><strong>Build around the parts you have</strong><span>1. Drop the 3D files of the real parts here (STL or STEP): a board, an antenna, a battery.</span><span>2. Put them where they should sit.</span><span>3. Ask the chat for the box or mount that fits them, and see it here.</span></div></div>
        </div>
@@ -502,12 +499,14 @@
         <li><b>One space</b>: everything is in millimetres with Z up and the floor at Z = 0. The squares on the floor are 10 mm.</li>
         <li><b>Parts list</b>: <b>Parts you have</b> are real and never change; <b>Parts to make</b> are being designed. On each row: <b>Only</b> shows that part alone, the dashed square makes it see-through, the eye hides it. <b>Show all</b> brings everything back.</li>
         <li><b>Move a part</b>: click it, then drag it across the floor. <kbd>Shift</kbd>-drag lifts it. Arrow keys nudge 1 mm (<kbd>Shift</kbd> 10 mm, <kbd>Alt</kbd> 0.1 mm), <kbd>PageUp</kbd> <kbd>PageDown</kbd> move it up and down. Dragging anywhere else turns the view. <b>Snap 1 mm</b> lands parts on whole millimetres; hold <kbd>Alt</kbd> to place freely.</li>
-        <li><b>Selected part</b> panel: <b>Turn a quarter</b> about X, Y or Z (<kbd>Shift</kbd>-click turns the other way); <b>Slide until it touches</b> pushes it against the next part, and <b>↓ down</b> drops it onto the part below or the floor; type where its lowest corner should be; <b>Lock in place</b>; <b>Measure it…</b> opens the part alone in the measuring view.</li>
+        <li><b>Selected part</b> panel (for a part that is not locked): <b>Turn a quarter</b> about X, Y or Z (<kbd>Shift</kbd>-click turns the other way); <b>Slide until it touches</b> pushes it against the next part, and <b>↓ down</b> drops it onto the part below or the floor; type where its lowest corner should be; <b>Lock in place</b>; <b>Measure it…</b> opens the part alone in the measuring view.</li>
         <li><b>Fit</b>: parts that sink into each other turn red, with a red ball at the deepest point, and the label at the top left says which and by how much. Parts that only touch are fine. <b>Room around it</b> shows how far the selected part can go each way before it meets another.</li>
         <li><b>Undo</b> (<kbd>⌘Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd>) takes back any change to the layout; <kbd>Delete</kbd> removes the selected part from the layout (its file stays).</li>
-        <li><b>Cut open</b> slices the 3D view along a flat plane so you can look inside; cut faces are filled in each part's colour. Choose <b>Top (XY)</b>, <b>Front (XZ)</b> or <b>Side (YZ)</b>, move the cut with the slider or type the position, and <b>Flip</b> keeps the other side.</li>
-        <li><b>+ slice</b> puts a flat drawing of the cut next to the 3D view; <b>+ 3 slices</b> shows top, front and side together. Point at a gap or a wall in a slice to read its size across and up-down. Scroll over a slice to move its cut. With three slices, drag a dashed line to move the cut it stands for.</li>
+        <li><b>⌂ Home</b> goes back to the starting view with everything in it; <b>Fit</b> brings everything into view without turning.</li>
+        <li><b>Cut open</b> slices the 3D view along a flat plane so you can look inside; cut faces are filled in each part's colour. Choose <b>Top</b> (the XY plane), <b>Front</b> (XZ) or <b>Side</b> (YZ), move the cut with the slider or type the position, and <b>Flip</b> keeps the other side. <b>Off</b> shows it whole again.</li>
+        <li><b>Flat slices</b>: <b>One</b> puts a flat drawing of a cut next to the 3D view (pick Top, Front or Side above it); <b>All three</b> shows them together. Point at a gap or a wall in a slice to read its size across and up-down, and which part it is. Scroll over a slice to move its cut. With three slices, drag a dashed line to move the cut it stands for.</li>
         <li><b>Ask the chat to design a part…</b> opens the chat beside the layout. Set <b>Can</b> to <i>Edit + build CAD files</i>. The chat sees every part where you put it, designs the new part in the same space, and each build is checked against your parts: it is told about any overlap and the room on every side, and has to fix overlaps before it answers. The built part appears under <b>Parts to make</b>, locked where it was designed. Ask for changes in the same chat and the part updates in place.</li>
+        <li><b>How it got there</b> under an answer lists what the chat did: each file it wrote or changed and each build with its fit report. The same record is kept in the job's <code>design/chat-log.md</code>, next to the <code>.scad</code> design, for looking into a design afterwards.</li>
         <li>The file for your slicer is the STL in the job's <code>design</code> folder. If the part prints better turned over, the chat also writes <code>NAME.print.stl</code>.</li>
         <li>A downloaded model is only as exact as whoever drew it, and shows no cables or plugs. Tell the chat what must stay reachable.</li>
       </ul>

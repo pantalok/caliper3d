@@ -140,7 +140,9 @@ function bubble(m, i) {
   const d = document.createElement('div');
   d.className = `msg ${m.who}`;
   if (m.who === 'ai') {
-    d.innerHTML = `<div class="md">${mdToHtml(m.text)}</div>${m.note ? `<div class="looking">${esc(m.note)}</div>` : ''}${m.text && !m.live ? `<button class="mini" data-note="${i}" title="Copy this answer to the end of your Notes">+ Add to notes</button>` : ''}${m.files?.length ? `<div class="made">Files in the design folder: ${m.files.map((f) => (/\.(stl|step|stp)$/i.test(f) ? `<a class="mini" data-path="${esc(`${m.dir}/${f}`)}" title="Look at ${esc(f)} in the 3D view. Back to job photos brings you back." href="?file=${encodeURIComponent(`${m.dir}/${f}`)}">${esc(f)} ▸ 3D</a>` : `<span>${esc(f)}</span>`)).join(' ')}${m.placed?.length ? `<button class="mini" data-lay title="See how it fits: the 3D layout, where you can cut it open and read the gaps">${esc(m.placed.join(', '))} ▸ 3D layout</button>` : ''}<div class="muted">${esc(m.dir)}</div></div>` : ''}${m.prev !== undefined ? `<span class="looking">Changed your notes</span><button class="mini" data-undo="${i}" title="Put your notes back as they were before this answer">Undo notes change</button>` : ''}`;
+    const bad = (m.work || []).filter((s) => s.bad).length;
+    const work = m.work?.length ? `<details class="work"${m.live ? ' open' : ''}><summary>How it got there: ${m.work.length} step${m.work.length > 1 ? 's' : ''}${bad ? `, ${bad} that did not fit or build at first` : ''}</summary><ol>${m.work.map((s) => `<li class="${s.bad ? 'bad' : ''}">${s.body ? `<details><summary>${esc(s.title)}</summary><pre>${esc(s.body)}</pre></details>` : esc(s.title)}</li>`).join('')}</ol></details>` : '';
+    d.innerHTML = `${m.live ? work : ''}<div class="md">${mdToHtml(m.text)}</div>${m.live ? '' : work}${m.note ? `<div class="looking">${esc(m.note)}</div>` : ''}${m.text && !m.live ? `<button class="mini" data-note="${i}" title="Copy this answer to the end of your Notes">+ Add to notes</button>` : ''}${m.files?.length ? `<div class="made">Files in the design folder: ${m.files.map((f) => (/\.(stl|step|stp)$/i.test(f) ? `<a class="mini" data-path="${esc(`${m.dir}/${f}`)}" title="Look at ${esc(f)} in the 3D view. Back to job photos brings you back." href="?file=${encodeURIComponent(`${m.dir}/${f}`)}">${esc(f)} ▸ 3D</a>` : `<span>${esc(f)}</span>`)).join(' ')}${m.placed?.length ? `<button class="mini" data-lay title="See how it fits: the 3D layout, where you can cut it open and read the gaps">${esc(m.placed.join(', '))} ▸ 3D layout</button>` : ''}<div class="muted">${esc(m.dir)}</div></div>` : ''}${m.prev !== undefined ? `<span class="looking">Changed your notes</span><button class="mini" data-undo="${i}" title="Put your notes back as they were before this answer">Undo notes change</button>` : ''}`;
   } else d.textContent = m.text;
   return d;
 }
@@ -251,6 +253,7 @@ async function send(text) {
           buf = buf.slice(k + 1);
           if (ev.t === 'text') { ai.text += ev.v; ai.note = ''; }
           else if (ev.t === 'look') ai.note = `${ev.v}…`;
+          else if (ev.t === 'work') (ai.work ||= []).push(ev.v);
           else if (ev.t === 'files') { ai.files = ev.v; ai.dir = ev.dir; }
           else if (ev.t === 'notes') {
             // it rewrote the notes: take them over, and keep the old text so one click puts it back

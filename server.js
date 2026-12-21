@@ -159,7 +159,7 @@ function chatSystem(can, dir, layout) {
   const lay = !layout ? '' : `\n\nThis job has a 3D layout: LAYOUT.md (read it after BRIEF.md) lists the 3D models of the real parts the user placed in one shared space, where each one sits, and how everything fits right now; layout.png shows it from four sides. The user sees that layout on screen next to this chat, can cut it open and read gaps off it, and moves the parts by hand. You cannot move parts: when something should sit elsewhere, say which part, which way and how far.${can === 'make' || can === 'cad' ? ` Design new parts in the layout's own coordinates, in the place where they belong among the user's parts, not at the origin and not laid down for printing: the app shows each STL you build inside the layout exactly where its numbers put it. Start the file with include <layout.scad> (it is in the design folder, rewritten from the layout before every message): it gives every part's box as NAME_min, NAME_max, NAME_size and a solid NAME_box(grow), with the names listed in LAYOUT.md. Take positions and sizes from those variables instead of typing numbers, so the design follows when the user moves a part. After every build the build tool reports how the new part fits each part of the layout: any overlap, and the room left on every side. An overlap means it does not fit: fix it and build again before you answer. Read the room numbers too: they must match the clearance you intended, and a part with room below it and nothing under it needs a ledge, posts or a floor to rest on. If a part does not print well the way it sits in the layout (a lid, for example), give the file a switch "for_print = false;" near the top and turn or move the part when it is true: the tool then also writes NAME.print.stl for the slicer. One .scad file per printed part.` : ''} The models are only as exact as whoever drew them, and they do not show cables, plugs that stick out or which side must stay reachable: ask about those before you rely on them.`;
   return CHAT_SYSTEM.replace('@ACCESS@', access + web + make) + lay;
 }
-const DESIGN_DIR = 'design';
+const DESIGN_DIR = 'design', CHAT_LOG = 'chat-log.md';
 const CHAT_MODELS = new Set(['fable', 'opus', 'sonnet', 'haiku']);
 const CHAT_CAN = new Set(['read', 'edit', 'cad', 'web', 'make']);
 const CAD_TOOL = path.join(ROOT, 'cad', 'cad-mcp.mjs'), CAD_ENGINE = path.join(ROOT, 'vendor', 'openscad', 'openscad.wasm');
@@ -270,21 +270,43 @@ function chatRoute(req, res, url) {
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     const send = (o) => res.write(`${JSON.stringify(o)}\n`);
     const child = spawn(bin, argv, { cwd: work, stdio: ['pipe', 'pipe', 'pipe'] });
-    let buffer = '', err = '', wrote = false, done = false;
+    let buffer = '', err = '', wrote = false, done = false, answer = '';
+    const pending = new Map(), did = []; // what it did, step by step: shown under the answer and kept in the design folder's chat log
+    const rel = (f) => (f.startsWith(real + path.sep) ? path.relative(real, f) : path.relative(work, f));
     const line = (l) => {
       let ev;
       try { ev = JSON.parse(l); } catch { return; }
       if (ev.type === 'stream_event') {
         const e = ev.event;
         if (e.type === 'content_block_start' && e.content_block?.type === 'text' && wrote) send({ t: 'text', v: '\n\n' });
-        if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { wrote = true; send({ t: 'text', v: e.delta.text }); }
+        if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { wrote = true; answer += e.delta.text; send({ t: 'text', v: e.delta.text }); }
+        if (e.type === 'content_block_start' && e.content_block?.type === 'text' && answer) answer += '\n\n';
       } else if (ev.type === 'assistant') {
         for (const b of ev.message?.content || []) {
           if (b.type !== 'tool_use') continue;
+          {
+            const i = b.input || {}, file = i.file_path ? rel(i.file_path) : '';
+            const step = b.name === 'Read' ? { title: `Looked at ${file}` }
+              : b.name === 'Write' ? { title: `Wrote ${file} (${String(i.content || '').split('\n').length} lines)`, body: String(i.content || '').slice(0, 6000) }
+                : b.name === 'Edit' ? { title: `Changed ${file}`, body: `- ${String(i.old_string || '').slice(0, 1500)}\n+ ${String(i.new_string || '').slice(0, 1500)}` }
+                  : b.name === 'mcp__cad__build' ? { title: `Built ${String(i.file || '').slice(0, 80)}` }
+                    : { title: `${b.name === 'WebSearch' ? 'Searched the web for' : b.name === 'WebFetch' ? 'Opened' : b.name} ${String(i.query || i.url || '').slice(0, 120)}` };
+            pending.set(b.id, step);
+          }
           const f = b.input?.file_path, name = f && (f.startsWith(real + path.sep) ? path.relative(real, f) : path.relative(work, f));
           if (name) send({ t: 'look', v: `${b.name === 'Read' ? 'Looking at' : 'Writing'} ${name}` });
           else if (b.name === 'mcp__cad__build') send({ t: 'look', v: `Building ${String(b.input?.file || 'the design').slice(0, 80)}` });
           else if (b.name === 'WebSearch' || b.name === 'WebFetch') send({ t: 'look', v: `Searching the web${b.input?.query ? ` for "${String(b.input.query).slice(0, 80)}"` : ''}` });
+        }
+      } else if (ev.type === 'user') {
+        // the answer to one of its steps: the build tool's report is the part worth reading
+        for (const b of Array.isArray(ev.message?.content) ? ev.message.content : []) {
+          if (b.type !== 'tool_result' || !pending.has(b.tool_use_id)) continue;
+          const step = pending.get(b.tool_use_id), text = typeof b.content === 'string' ? b.content : (b.content || []).map((c) => c.text || '').join('\n');
+          pending.delete(b.tool_use_id);
+          if (/^Built /.test(step.title)) { step.body = text.replace(/\n\nGeometries in cache[\s\S]*$/, '').slice(0, 4000); step.bad = !!b.is_error || /OVERLAPS|did not build/.test(text); }
+          else if (b.is_error) { step.bad = true; step.body = `${step.body ? `${step.body}\n\n` : ''}Refused: ${text.slice(0, 400)}`; }
+          if (did.length < 60) { did.push(step); send({ t: 'work', v: step }); }
         }
       } else if (ev.type === 'result') {
         done = true;
@@ -303,7 +325,12 @@ function chatRoute(req, res, url) {
       if (buffer.trim()) line(buffer);
       if (edit) {
         try { const now = fs.readFileSync(notesFile, 'utf8'); if (now !== notes) send({ t: 'notes', v: now }); } catch {}
-        const now = seen(), made = Object.keys(now).filter((f) => now[f] !== had[f]).sort();
+        const now = seen(), made = Object.keys(now).filter((f) => now[f] !== had[f] && f !== CHAT_LOG).sort();
+        // a running record of the conversation in the job's own folder, so a design can be looked into afterwards
+        try {
+          const steps = did.map((s, i) => `${i + 1}. ${s.bad ? '**' : ''}${s.title}${s.bad ? '**' : ''}${s.body ? `\n\n   \`\`\`\n${s.body.split('\n').map((l) => `   ${l}`).join('\n')}\n   \`\`\`` : ''}`).join('\n');
+          fs.appendFileSync(path.join(designDir, CHAT_LOG), `\n## ${new Date().toISOString().slice(0, 16).replace('T', ' ')}\n\n**Asked** (may do: ${can}${CHAT_MODELS.has(msg.model) ? `, model: ${msg.model}` : ''}):\n\n${msg.text.trim()}\n\n${steps ? `**Steps:**\n\n${steps}\n\n` : ''}**Answered:**\n\n${answer.trim() || '(nothing)'}\n`);
+        } catch {}
         if (made.length) send({ t: 'files', dir: designDir, v: made.slice(0, 40) });
       }
       if (!done) send({ t: 'error', v: /No conversation found/.test(err) ? 'lost' : (err.trim().split('\n').pop() || 'Claude stopped without an answer').slice(0, 600) });
