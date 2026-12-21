@@ -1,7 +1,7 @@
 // In-page help: a side drawer that stays open while you work.
 const $ = (s) => document.querySelector(s);
 const panel = $('#help'), search = $('#help-search');
-const typing = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+const typing = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
 
 function setOpen(open) {
   panel.hidden = !open;

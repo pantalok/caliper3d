@@ -95,7 +95,7 @@ For designing a part that has to fit real objects you photographed, for example 
    On the next photos, click that name in the bar and drag a box around the same object: no typing, and that ties
    the views together. Marks drawn inside a part's box belong to that part.
    The list on the left only mirrors what you marked: ✎ renames a part, × removes it with its boxes and sizes.
-   Say what you want made in the box above it, in your own words, using the part names.
+   Say anything else you want in the box above it, in your own words.
 3. **Sizes** go straight onto a photo: pick **Size** (`D`), drag across the thing you measured, and type the size and
    what it is, e.g. `58.4 mm outer diameter`. It is drawn as a double-headed arrow and added to that part's list.
    **Arrow** (`W`) and **Box** (`B`) point at or surround a feature, with your words for it.
@@ -104,7 +104,20 @@ For designing a part that has to fit real objects you photographed, for example 
    part's box to pick a different part for it, name a new one, rename the part everywhere, or remove the box. **Undo** (⌘Z) steps back through every change, crops included.
 4. **Photos** (strip at the bottom, ← → to step): add a caption if it helps,
    **Crop** (`C`) and turn it, and mark it up with the picture tools. A photo with two parts asks which part each mark belongs to.
-5. **Build package for the AI…** writes `<job>-cad-package.zip` into the folder: `BRIEF.md` (goal, parts, sizes, how the
+5. **Assembly** (second tab on the left): every part from the photos is a card. **+ Piece to make** adds a card for
+   what you want designed. Drag from a card's ● to another card to connect the two, then pick how they meet: one
+   goes over the other, one goes inside the other, or end to end. Any number of pieces and connections. Each part card has **⟳** to turn its picture and **n/N ▸** to show another photo of it, so
+   the card can point the way the part sits. Put the cards in the order the pieces go, left to right: the **cross-section preview**
+   at the bottom redraws to scale from the typed diameters (grey = existing, amber = piece to make) and says what fits over or inside what.
+   The same drawing goes into the package as `assembly.png`.
+   **Notes** tab: free notes for the designer in a small editor (headings, lists, bold; typing `# `, `- ` or `1. ` works too).
+   This is the first tab and the place to say what you want made; it goes into `BRIEF.md` as "What I want".
+   **⧉ Float** on Notes, Assembly or Chat opens it as a movable, resizable window over the photo; **Show all at once**
+   under the tabs opens all three, and the same button collapses them back into tabs.
+   **Chat** tab: ask Claude what is missing or unclear. The server starts the Claude Code program on this computer for each
+   question, so it uses the sign-in you already have there (your own Claude subscription; no API key). It gets a copy of the
+   brief and the marked photos and may only read them. If you are not signed in, the tab shows a **Sign in to Claude** button.
+6. **Build package for the AI…** writes `<job>-cad-package.zip` into the folder: `BRIEF.md` (goal, parts, sizes, how the
    parts join, open questions, instructions for the AI), `job.json`, and the cropped photos, marked and clean.
 
 The job is saved as `caliper-job.json` in the photo folder, so it reopens where you left off. The *Still to do* list

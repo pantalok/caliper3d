@@ -79,11 +79,11 @@
   <aside id="left">
     <section id="job" class="only-job">
       <h2><span id="job-title">Job</span><span class="h-actions"><span id="job-saved" class="muted"></span><button id="job-close" title="Leave the job and go back to the file list. The job is saved in its folder">Files</button></span></h2>
-      <textarea id="job-goal" rows="3"  placeholder="What do you want made? Use the part names, e.g. A connector that slides over SAW PORT and plugs into HOSE CUFF. PLA, 0.4 mm nozzle." aria-label="What do you want made"></textarea>
+      <div class="seg wide" id="job-view" role="tablist" aria-label="Job view"><button data-v="notes" title="Write what you want made and anything the photos do not say">Notes</button><button data-v="photos" class="on" title="Box the parts on the photos and type their sizes">Photos</button><button data-v="assembly" title="Show what to make and how the pieces connect">Assembly</button><button data-v="chat" title="Ask Claude what is missing or unclear in this job">Chat</button></div>
+      <button id="job-all" class="mini wide" title="Open Notes, Assembly and Chat as windows over the photo, or put them back into the tabs">⧉ Show all at once</button>
       <h2>Parts in the photos</h2>
       <ul id="parts"></ul>
       <p id="parts-empty" class="muted">Nothing yet. Parts appear here as you box and name them on the photos.</p>
-      <div id="job-todo"></div>
       <button id="job-build" class="primary wide" title="Writes a zip into the photo folder: the brief, the job data and the cropped, marked-up photos">Build package for the AI…</button>
     </section>
     <section class="no-job">
@@ -151,6 +151,39 @@
       </div>
     </div>
     <div id="strip" class="only-job" aria-label="Photos in this job"></div>
+    <div id="asm" class="only-job" hidden>
+      <svg id="asm-lines" aria-hidden="true"></svg>
+      <div id="asm-cards"></div>
+      <div id="asm-pills"></div>
+      <div id="asm-bar"><button id="asm-add" class="lead">+ Piece to make</button><span class="muted">Drag a card to move it. Drag from a card’s <b>●</b> to another card to connect them, then choose how they meet.</span></div>
+      <div id="asm-empty" class="empty"><div class="empty-card"><strong>Nothing here yet</strong><span>Box and name the parts on the photos first; they appear here as cards.</span></div></div>
+      <div id="asm-preview" hidden></div>
+      <div id="asm-pick" hidden></div>
+    </div>
+    <div id="notes" class="only-job" hidden>
+      <div class="page">
+        <div id="notes-bar" role="toolbar" aria-label="Text style">
+          <button data-c="h1" title="Heading (Ctrl/⌘+1, or type # and a space)">Heading</button><button data-c="h2" title="Smaller heading (Ctrl/⌘+2, or type ## and a space)">Subheading</button><button data-c="p" title="Normal text">Text</button>
+          <span class="tsep"></span>
+          <button data-c="bold" title="Bold (Ctrl/⌘+B)"><b>B</b></button><button data-c="italic" title="Italic (Ctrl/⌘+I)"><i>I</i></button>
+          <span class="tsep"></span>
+          <button data-c="insertUnorderedList" title="Bullet list (or type - and a space)">• List</button><button data-c="insertOrderedList" title="Numbered list (or type 1. and a space)">1. List</button>
+                  </div>
+        <div id="notes-ed" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Notes for the designer" data-placeholder="What do you want made? Use the part names, e.g. A connector that slides over SAW PORT and plugs into HOSE CUFF. Then anything the photos and sizes do not say: how it is used, what must not be blocked, printer and material…"></div>
+      </div>
+    </div>
+    <div id="chat" class="only-job" hidden>
+      <div class="page">
+        <div id="chat-log" aria-live="polite"></div>
+        <div id="chat-empty"><strong>Ask about this job</strong><span class="muted">Claude reads your brief, sizes and photos as they are now.</span><div class="row"><button data-q>What is still missing before this can be designed?</button><button data-q>Check my connections and sizes for mistakes</button><button data-q>What should I measure next, and how?</button></div></div>
+        <div id="chat-gate" hidden><span id="chat-gate-text"></span><button id="chat-login" class="primary">Sign in to Claude</button></div>
+        <form id="chat-form">
+          <textarea id="chat-input" rows="2" placeholder="Ask a question…  (Enter to send, Shift+Enter for a new line)" aria-label="Message"></textarea>
+          <button id="chat-send" class="primary" type="submit">Send</button>
+        </form>
+        <div class="row foot"><span id="chat-who" class="muted"></span><span class="spacer"></span><button id="chat-new" class="mini" type="button" hidden title="Clear this conversation and start again">New chat</button></div>
+      </div>
+    </div>
     <div id="partbar" class="only-job" role="toolbar" aria-label="Parts: pick one, then drag a box around it in the photo"></div>
     <button id="crop-note" class="only-2d" hidden title="Remove the crop and show the whole picture again. Everything drawn stays in place">Cropped · show whole picture</button>
     <div id="tag-pick" hidden>
@@ -401,6 +434,10 @@
       <ul>
         <li><b>Start</b>: browse to the photo folder on the left and press <b>Start a job from N photos here</b>. The job is saved in that folder as <code>caliper-job.json</code>.</li>
         <li><b>Parts bar</b> (top left of the photo): <b>+ New part</b> (<kbd>G</kbd>), drag a box around one object and name it. On other photos of the same object, click its name in the bar and drag a box: no typing, and that is how the views are tied together. Sizes, arrows and boxes drawn inside a part's box belong to that part.</li>
+        <li><b>Notes</b> tab (first): write what you want made and anything the photos do not say, with headings, lists and bold. It goes into the package as “What I want”.</li>
+        <li><b>⧉ Float</b> at the top right of Notes, Assembly or Chat opens it as a window over the photo: drag its title bar to move it, its corner to resize it, <b>Dock</b> to put it back. <b>Show all at once</b> under the tabs opens all three; the same button collapses them back into tabs.</li>
+        <li><b>Chat</b> tab: ask Claude what is missing or unclear. It reads the brief, sizes and photos as they are now, and uses the Claude sign-in on this computer (your own subscription). <b>+ Add to notes</b> under an answer copies it into Notes.</li>
+        <li><b>Assembly</b> tab: every part from the photos is a card. <b>+ Piece to make</b> adds a card for what you want designed. Drag from a card's <b>●</b> to another card to connect them, then pick how they meet: one goes over the other, one goes inside the other, or end to end. Click a connection to change or remove it. <b>⟳</b> on a card turns its picture and <b>n/N ▸</b> shows another photo of that part. Put the cards in the order the pieces go, left to right: the <b>cross-section preview</b> at the bottom redraws to scale from the typed diameters (grey = existing, amber = piece to make) and says what fits over or inside what. It is also saved in the package as <code>assembly.png</code>.</li>
         <li><b>What you want made</b> goes in the box on the left, in your own words, using the part names. The list under it only shows what you marked; <b>✎</b> renames a part and <b>×</b> removes it with its boxes and sizes.</li>
         <li><b>Sizes</b> go on a photo: pick <b>Size</b> (<kbd>D</kbd>), drag across the thing you measured, type the size and what it is, e.g. <code>58.4 mm outer diameter</code>. It is added to that part's list. <b>Arrow</b> (<kbd>W</kbd>) and <b>Box</b> (<kbd>B</kbd>) point out features in your own words.</li>
         <li><b>Photos</b>: pick one in the strip (<kbd>←</kbd> <kbd>→</kbd>), tick the parts it shows, choose the kind of view, crop, turn and mark it up. Photos you leave out are skipped.</li>

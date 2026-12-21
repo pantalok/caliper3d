@@ -1261,7 +1261,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 controls.addEventListener('end', () => mouse && refreshHover());
 
 window.addEventListener('keydown', (e) => {
-  if (is2D() || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (is2D() || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return;
   const k = e.key.toLowerCase();
   const tools = { d: 'distance', a: 'angle', c: 'circle', f: 'face', g: 'gap', t: 'thick', n: 'origin', m: 'opening' };
   const views = { 0: 'iso', 1: 'front', 3: 'right', 7: 'top' };

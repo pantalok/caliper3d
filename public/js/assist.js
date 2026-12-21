@@ -1,0 +1,256 @@
+// The Notes and Chat views of a job.
+// Notes: a small rich editor (headings, lists, bold) whose text is kept as Markdown in the job.
+// Chat: a conversation with Claude about the job, through the Claude Code program on this
+// computer, so it runs on the sign-in the user already has there.
+import { mdToHtml, htmlToMd } from './md.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let host = null; // { job(), dir(), dirty(), pack(progress), toast(msg, ok) } given by job.js
+
+// ------------------------------------------------------------------ notes
+const ed = $('#notes-ed');
+try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch {}
+/** Every line lives in a block (paragraph, heading or list), never loose in the editor: the browser's own editing goes wrong otherwise. */
+function normalize() {
+  for (const c of [...ed.childNodes]) {
+    const loose = c.nodeType === 3 ? c.nodeValue.trim() : c.nodeType === 1 && !/^(P|DIV|H1|H2|H3|UL|OL|PRE|TABLE|BLOCKQUOTE)$/.test(c.tagName);
+    if (!loose) continue;
+    const prev = c.previousSibling;
+    if (prev?.dataset?.wrap) prev.append(c);
+    else { const p = document.createElement('p'); p.dataset.wrap = '1'; c.before(p); p.append(c); }
+  }
+  for (const p of ed.querySelectorAll('[data-wrap]')) delete p.dataset.wrap;
+}
+const blockAt = () => { const n = getSelection().anchorNode; return n && ed.contains(n) ? (n.nodeType === 1 ? n : n.parentElement).closest('#notes-ed > *, #notes-ed li') : null; };
+function caretIn(el) {
+  const r = document.createRange();
+  r.setStart(el, 0);
+  r.collapse(true);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+function cmd(c) {
+  ed.focus();
+  if (!ed.firstChild) { ed.innerHTML = '<p><br></p>'; caretIn(ed.firstChild); }
+  normalize();
+  const b = blockAt(), list = b?.closest('ul,ol'), isList = c === 'insertUnorderedList' || c === 'insertOrderedList';
+  if (c === 'h1' || c === 'h2' || c === 'p') {
+    if (list) document.execCommand(list.tagName === 'OL' ? 'insertOrderedList' : 'insertUnorderedList'); // take the line out of the list first
+    document.execCommand('formatBlock', false, `<${c}>`);
+  } else {
+    if (isList && b && /^H[1-3]$/.test(b.tagName)) document.execCommand('formatBlock', false, '<p>');
+    document.execCommand(c);
+  }
+  normalize();
+  saveNotes();
+}
+function saveNotes() {
+  const j = host?.job();
+  if (!j) return;
+  const md = htmlToMd(ed);
+  if (md === (j.notes || '')) return;
+  j.notes = md;
+  host.dirty();
+}
+export function renderNotes() {
+  const j = host?.job();
+  if (!j) return;
+  if (htmlToMd(ed) !== (j.notes || '')) ed.innerHTML = mdToHtml(j.notes || '');
+}
+function appendNote(md) {
+  const j = host.job();
+  j.notes = [j.notes || '', md.trim()].filter((x) => x.trim()).join('\n\n');
+  ed.innerHTML = mdToHtml(j.notes);
+  host.dirty();
+}
+$('#notes-bar').addEventListener('mousedown', (e) => e.preventDefault()); // keep the text selection
+$('#notes-bar').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-c]');
+  if (!b) return;
+  cmd(b.dataset.c);
+});
+ed.addEventListener('input', () => {
+  normalize();
+  // typing "# ", "## ", "- " or "1. " at the start of a line turns it into a heading or a list
+  const sel = getSelection(), node = sel.anchorNode, block = blockAt();
+  if (sel.isCollapsed && node?.nodeType === 3 && block && block.parentElement === ed && /^(P|DIV)$/.test(block.tagName)) {
+    const m = /^(#{1,2}|[-*]|1[.)])[ \u00a0]$/.exec(block.textContent);
+    if (m) {
+      const el = document.createElement(m[1][0] === '#' ? `h${m[1].length}` : m[1][0] === '1' ? 'ol' : 'ul');
+      const inner = el.tagName[0] === 'H' ? el : el.appendChild(document.createElement('li'));
+      inner.innerHTML = '<br>';
+      block.replaceWith(el);
+      caretIn(inner);
+    }
+  }
+  saveNotes();
+});
+ed.addEventListener('paste', (e) => {
+  // pasted text comes in as plain text or Markdown, never with another page's styling
+  e.preventDefault();
+  const t = e.clipboardData.getData('text/plain');
+  if (/^\s*(#{1,3}\s|[-*]\s|\d+[.)]\s)/m.test(t) || /\n\s*\n/.test(t)) document.execCommand('insertHTML', false, mdToHtml(t));
+  else document.execCommand('insertText', false, t);
+});
+ed.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[12]$/.test(e.key)) { e.preventDefault(); cmd(`h${e.key}`); }
+});
+
+// ------------------------------------------------------------------- chat
+const log = $('#chat-log'), input = $('#chat-input');
+let status = null, running = null, synced = null, poll = 0;
+const chat = () => { const j = host.job(); return (j.chat ||= { session: null, log: [] }); };
+const headers = { 'X-Caliper': '1' };
+
+async function checkStatus() {
+  try { status = await (await fetch('api/chat/status')).json(); } catch { status = { installed: false, loggedIn: false }; }
+  const gate = $('#chat-gate');
+  const ok = status.installed && status.loggedIn;
+  gate.hidden = ok;
+  $('#chat-form').hidden = !ok;
+  if (!ok) {
+    $('#chat-gate-text').textContent = status.installed
+      ? 'Sign in with your Claude account to chat about this job here. It uses your own Claude subscription.'
+      : 'Chat needs the Claude Code program on this computer. Install it from claude.com/claude-code, then come back here.';
+    $('#chat-login').hidden = !status.installed;
+  } else {
+    $('#chat-who').textContent = `Signed in to Claude${status.plan ? ` (${status.plan})` : ''} on this computer. The brief and photos of this job are sent to Claude when you ask.`;
+    clearInterval(poll);
+  }
+  return ok;
+}
+$('#chat-login').addEventListener('click', async () => {
+  const r = await fetch('api/chat/login', { method: 'POST', headers });
+  if (!r.ok) return host.toast((await r.json().catch(() => ({}))).error || 'Could not start the sign-in');
+  $('#chat-gate-text').textContent = 'A Claude sign-in page has opened in your browser. Finish it there; this page continues by itself.';
+  clearInterval(poll);
+  poll = setInterval(checkStatus, 2500);
+});
+
+function bubble(m, i) {
+  const d = document.createElement('div');
+  d.className = `msg ${m.who}`;
+  if (m.who === 'ai') {
+    d.innerHTML = `<div class="md">${mdToHtml(m.text)}</div>${m.note ? `<div class="looking">${esc(m.note)}</div>` : ''}${m.text && !m.live ? `<button class="mini" data-note="${i}" title="Copy this answer to the end of your Notes">+ Add to notes</button>` : ''}`;
+  } else d.textContent = m.text;
+  return d;
+}
+export function renderChat() {
+  if (!host?.job()) return;
+  const c = chat();
+  log.replaceChildren(...c.log.map(bubble));
+  $('#chat-empty').hidden = c.log.length > 0;
+  $('#chat-new').hidden = !c.log.length;
+  log.scrollTop = log.scrollHeight;
+  checkStatus();
+}
+log.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-note]');
+  if (!b) return;
+  appendNote(chat().log[b.dataset.note].text);
+  b.textContent = 'Added to notes';
+  b.disabled = true;
+});
+$('#chat-empty').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-q]');
+  if (b) send(b.textContent);
+});
+$('#chat-new').addEventListener('click', () => {
+  if (running || !confirm('Start a new chat? The current conversation is cleared.')) return;
+  host.job().chat = { session: null, log: [] };
+  host.dirty();
+  renderChat();
+});
+
+/** Send the job as it is now (brief, photos with markings, assembly sketch) to the chat's working copy. */
+async function sync(say) {
+  const j = host.job(), stamp = JSON.stringify({ ...j, chat: 0, last: 0 });
+  if (stamp === synced) return false;
+  const { entries } = await host.pack((i, n) => say(`Preparing photo ${i} of ${n}…`));
+  say('Sending the job…');
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const r = await fetch(`api/chat/file?dir=${encodeURIComponent(host.dir())}&name=${encodeURIComponent(e.name)}${i ? '' : '&reset=1'}`, { method: 'POST', headers, body: e.data });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  }
+  const changed = synced !== null;
+  synced = stamp;
+  return changed;
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text || running || !host.job()) return;
+  if (!(await checkStatus())) return;
+  const c = chat(), me = { who: 'me', text }, ai = { who: 'ai', text: '', live: true, note: 'Getting ready…' };
+  c.log.push(me, ai);
+  input.value = '';
+  $('#chat-empty').hidden = true;
+  log.append(bubble(me, c.log.length - 2));
+  let el = bubble(ai, c.log.length - 1);
+  log.append(el);
+  const paint = () => { const n = bubble(ai, c.log.length - 1); el.replaceWith(n); el = n; log.scrollTop = log.scrollHeight; };
+  paint();
+  running = new AbortController();
+  $('#chat-send').textContent = 'Stop';
+  let ask = text;
+  try {
+    const changed = await sync((s) => { ai.note = s; paint(); });
+    if (changed && c.session) ask = `(I changed the job since my last message. Read BRIEF.md again, and look at the photos again if it matters.)\n\n${text}`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      ai.note = 'Thinking…';
+      paint();
+      const r = await fetch(`api/chat?dir=${encodeURIComponent(host.dir())}`, { method: 'POST', headers, body: JSON.stringify({ text: ask, session: c.session }), signal: running.signal });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let buf = '', lost = false, due = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let k;
+        while ((k = buf.indexOf('\n')) >= 0) {
+          const ev = JSON.parse(buf.slice(0, k));
+          buf = buf.slice(k + 1);
+          if (ev.t === 'text') { ai.text += ev.v; ai.note = ''; }
+          else if (ev.t === 'look') ai.note = `Looking at ${ev.v}…`;
+          else if (ev.t === 'done') c.session = ev.session;
+          else if (ev.t === 'error') { if (ev.v === 'lost') lost = true; else throw new Error(ev.v); }
+        }
+        if (performance.now() > due) { paint(); due = performance.now() + 80; }
+      }
+      if (!lost) break;
+      // the earlier conversation is gone on the computer's side (its files were cleaned up): start again with a recap
+      c.session = null;
+      const before = c.log.slice(0, -2).slice(-12).map((m) => `${m.who === 'me' ? 'Me' : 'You'}: ${m.text}`).join('\n\n');
+      ask = before ? `Our conversation so far, for context:\n\n${before}\n\nMy new message:\n\n${text}` : text;
+      if (attempt) throw new Error('Claude could not continue the conversation');
+    }
+    if (!ai.text.trim()) ai.text = '_(no answer)_';
+  } catch (e) {
+    if (e.name === 'AbortError') ai.text += ai.text ? '\n\n_(stopped)_' : '_(stopped)_';
+    else { ai.text += `${ai.text ? '\n\n' : ''}_Could not get an answer: ${e.message}_`; checkStatus(); }
+  }
+  ai.note = '';
+  delete ai.live;
+  delete ai.note;
+  running = null;
+  $('#chat-send').textContent = 'Send';
+  if (c.log.length > 200) c.log.splice(0, c.log.length - 200);
+  host.dirty();
+  renderChat();
+  input.focus();
+}
+$('#chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (running) running.abort();
+  else send(input.value);
+});
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!running) send(input.value); }
+});
+
+export function init(h) { host = h; }
+export function reset() { synced = null; if (running) running.abort(); clearInterval(poll); }

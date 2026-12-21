@@ -818,7 +818,7 @@ cv.addEventListener('dblclick', async (e) => {
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
-  if (!is2D() || document.querySelector('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (!is2D() || document.body.classList.contains('asm') || document.querySelector('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return;
   if (e.key === 'Shift') { state.shift = true; return redraw(); }
   const k = e.key.toLowerCase();
   if ((e.metaKey || e.ctrlKey) && k === 'y') { e.preventDefault(); return redo(); }
@@ -1026,7 +1026,7 @@ export function renderSaved(src, d, maxSide = 1600, footer = []) {
 
 // paste a screenshot straight from the clipboard
 window.addEventListener('paste', async (e) => {
-  if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return;
   const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
   if (!f) return;
   e.preventDefault();

@@ -133,6 +133,128 @@ function jpegCopy(file, max) {
   });
 }
 /** What a job may write inside its folder: the job file and the zipped package. */
+// ---- chat: talks to Claude through the Claude Code program on this computer, so it uses the
+// sign-in (and subscription) the user already has there. No key is stored or handled here.
+const CHAT_FILE = /^(BRIEF\.md|job\.json|assembly\.png|photos\/(clean\/)?[\w-]{1,120}\.jpg)$/;
+const CHAT_SYSTEM = `You are the design helper inside Caliper3D, a small app for preparing photos and hand measurements so that a 3D-printable part can be designed from them.
+
+The current folder holds the user's job as it stands right now: BRIEF.md (read it first), job.json, assembly.png (a cross-section sketch of how the pieces connect, if there is one) and photos/ (the user's photos with their markings; photos/clean/ has unmarked copies). Look at the photos when a question depends on shape.
+
+Your job in this chat: help the user get the job complete and unambiguous enough to design from. Point out what is missing or unclear, say exactly what to measure and how (with a caliper or ruler), sanity-check that the fits make sense, and answer questions about the design. You cannot change the job yourself. When something needs changing, say where in the app to do it: the Photos tab (box a part, the Size tool to type a measurement on the photo), the Assembly tab (pieces to make and how they connect) or the Notes tab (free notes for the designer).
+
+Write for someone who is not a CAD expert: plain words, short answers, short bullet lists, one or two questions at a time. Sizes typed by the user are measured on the real object and are the truth; never read a size off a photo.`;
+function claudeBin() {
+  const names = [process.env.CALIPER_CLAUDE, ...(process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, 'claude')), path.join(os.homedir(), '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
+  return names.find((f) => f && fs.existsSync(f)) || null;
+}
+const chatDir = (dir) => path.join(CACHE, `chat-${crypto.createHash('sha1').update(dir).digest('hex').slice(0, 16)}`);
+function chatStatus(cb) {
+  const bin = claudeBin();
+  if (!bin) return cb({ installed: false, loggedIn: false });
+  execFile(bin, ['auth', 'status', '--json'], { timeout: 15000 }, (err, out) => {
+    let j = {};
+    try { j = JSON.parse(out); } catch {}
+    cb({ installed: true, loggedIn: !!j.loggedIn, plan: j.subscriptionType || (j.authMethod === 'claude.ai' ? 'Claude' : j.authMethod) || '' });
+  });
+}
+function body(req, max, cb) {
+  const chunks = [];
+  let size = 0;
+  req.on('data', (c) => {
+    size += c.length;
+    if (size > max) req.destroy();
+    else chunks.push(c);
+  });
+  req.on('end', () => cb(Buffer.concat(chunks)));
+}
+function chatRoute(req, res, url) {
+  if (url.pathname === '/api/chat/status' && req.method === 'GET') return chatStatus((s) => json(res, 200, s));
+  if (req.method !== 'POST' || req.headers['x-caliper'] !== '1') return json(res, 403, { error: 'Forbidden' });
+  const bin = claudeBin();
+  if (url.pathname === '/api/chat/login') {
+    if (!bin) return json(res, 400, { error: 'Claude Code is not installed on this computer' });
+    // opens the Claude sign-in page in the browser; the page polls /api/chat/status until it is done
+    const c = spawn(bin, ['auth', 'login', '--claudeai'], { stdio: 'ignore', detached: true });
+    c.on('error', () => {});
+    c.unref();
+    return json(res, 200, { started: true });
+  }
+  let dir;
+  try {
+    dir = expand(url.searchParams.get('dir') || '');
+    if (!fs.existsSync(path.join(dir, JOB_FILE))) throw new Error('This folder has no job yet');
+  } catch (e) {
+    return json(res, 400, { error: e.message });
+  }
+  const ctx = chatDir(dir);
+  if (url.pathname === '/api/chat/file') {
+    const name = url.searchParams.get('name') || '';
+    if (!CHAT_FILE.test(name)) return json(res, 400, { error: 'That file name is not allowed' });
+    return body(req, 60e6, (buf) => {
+      try {
+        if (url.searchParams.get('reset')) fs.rmSync(ctx, { recursive: true, force: true });
+        const file = path.join(ctx, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, buf);
+        json(res, 200, { ok: true });
+      } catch (e) {
+        json(res, 500, { error: e.message });
+      }
+    });
+  }
+  if (url.pathname !== '/api/chat') return json(res, 404, { error: 'Not found' });
+  if (!bin) return json(res, 400, { error: 'Claude Code is not installed on this computer' });
+  body(req, 2e6, (buf) => {
+    let msg;
+    try {
+      msg = JSON.parse(buf.toString('utf8'));
+      if (typeof msg.text !== 'string' || !msg.text.trim()) throw new Error('Empty message');
+      if (msg.session && !/^[0-9a-f-]{36}$/.test(msg.session)) throw new Error('Bad session');
+      if (!fs.existsSync(path.join(ctx, 'BRIEF.md'))) throw new Error('The job has not been sent yet');
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+    const argv = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+      // reading files in the job copy is the only thing it may do: no commands, no web, no edits, no user settings or plugins
+      '--restricted', '--safe-mode', '--strict-mcp-config', '--tools', 'Read', '--allowedTools', 'Read', '--permission-prompts', 'none',
+      '--system-prompt', CHAT_SYSTEM];
+    if (msg.session) argv.push('--resume', msg.session);
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+    const send = (o) => res.write(`${JSON.stringify(o)}\n`);
+    const child = spawn(bin, argv, { cwd: ctx, stdio: ['pipe', 'pipe', 'pipe'] });
+    let buffer = '', err = '', wrote = false, done = false;
+    const line = (l) => {
+      let ev;
+      try { ev = JSON.parse(l); } catch { return; }
+      if (ev.type === 'stream_event') {
+        const e = ev.event;
+        if (e.type === 'content_block_start' && e.content_block?.type === 'text' && wrote) send({ t: 'text', v: '\n\n' });
+        if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { wrote = true; send({ t: 'text', v: e.delta.text }); }
+      } else if (ev.type === 'assistant') {
+        for (const b of ev.message?.content || []) if (b.type === 'tool_use' && b.input?.file_path) send({ t: 'look', v: path.relative(ctx, b.input.file_path) });
+      } else if (ev.type === 'result') {
+        done = true;
+        if (ev.is_error) send({ t: 'error', v: msg.session && !wrote ? 'lost' : String(ev.result || err || 'Claude could not answer').slice(0, 600) });
+        else send({ t: 'done', session: ev.session_id });
+      }
+    };
+    child.stdout.on('data', (d) => {
+      buffer += d;
+      let i;
+      while ((i = buffer.indexOf('\n')) >= 0) { line(buffer.slice(0, i)); buffer = buffer.slice(i + 1); }
+    });
+    child.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+    child.on('error', (e) => { send({ t: 'error', v: e.message }); res.end(); });
+    child.on('close', () => {
+      if (buffer.trim()) line(buffer);
+      if (!done) send({ t: 'error', v: /No conversation found/.test(err) ? 'lost' : (err.trim().split('\n').pop() || 'Claude stopped without an answer').slice(0, 600) });
+      res.end();
+    });
+    res.on('close', () => { if (child.exitCode === null) child.kill(); }); // the user pressed Stop or left the page
+    child.stdin.end(msg.text);
+  });
+}
+
 const SAVE_NAME = /^(caliper-job\.json|[\w-]{1,80}-cad-package\.zip)$/;
 
 /** Pictures in a folder and in the folders inside it (two levels down), as paths from that folder. */
@@ -188,6 +310,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname.startsWith('/api/chat')) return chatRoute(req, res, url);
   if (req.method === 'POST' && url.pathname === '/api/save') {
     // The extra header cannot be sent by a plain form or a cross-site script.
     if (req.headers['x-caliper'] !== '1') return json(res, 403, { error: 'Forbidden' });

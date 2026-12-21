@@ -443,3 +443,123 @@ button:disabled { opacity: .4; cursor: default; }
 #tag-more { margin: 8px 0 0; flex-wrap: nowrap; }
 #tag-more[hidden] { display: none; }
 #tag-rename { overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
+#parts ul.sizes li input { width: 100%; height: 24px; font: 12px var(--mono); padding: 0 6px; }
+#parts ul.sizes li:hover b { text-decoration: underline; }
+
+/* ---- job: assembly board */
+#job-view { display: flex; margin-bottom: 10px; }
+#job-view button { flex: 1; height: 28px; }
+body.asm #tools2d, body.asm #strip, body.asm #partbar, body.asm #hint, body.asm #crop-note, body.asm #photo-sec, body.asm #img, body.asm #tag-pick { display: none !important; }
+#asm { position: absolute; inset: 0; z-index: 4; overflow: hidden; background: radial-gradient(120% 90% at 50% 20%, #232a34 0%, #171b22 60%, #0f1216 100%); }
+#asm[hidden] { display: none; }
+#asm-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#asm-lines line { stroke: #7ee081; stroke-width: 3; stroke-linecap: round; }
+#asm-lines line.open { stroke: var(--accent); stroke-dasharray: 7 6; }
+#asm-lines line.temp { stroke: var(--live); stroke-dasharray: 4 5; }
+#asm-cards { position: absolute; inset: 0; touch-action: none; }
+#asm-pills { position: absolute; inset: 0; pointer-events: none; }
+.acard { position: absolute; width: 190px; padding: 9px 10px 10px; border-radius: 9px; background: var(--panel); border: 1px solid #46505f; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); cursor: grab; user-select: none; }
+.acard.made { border: 1.5px dashed var(--accent); }
+.acard .ahead { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+.acard .aname { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acard input.aname { height: 24px; padding: 0 6px; font-family: inherit; font-size: 13px; }
+.acard .tag.make { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; padding: 1px 6px; border-radius: 999px; border: 1px solid #6b5415; color: var(--accent); white-space: nowrap; }
+.acard img { width: 100%; height: 96px; object-fit: cover; border-radius: 5px; display: block; pointer-events: none; }
+.acard ul.sizes { list-style: none; margin: 6px 0 0; padding: 0; font-size: 11px; color: var(--muted); }
+.acard ul.sizes b { font: 600 11px var(--mono); color: #7ee081; margin-right: 4px; }
+.acard textarea { width: 100%; resize: vertical; margin: 0; padding: 5px 7px; font: 12px/1.35 inherit; font-family: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; }
+.acard .port { position: absolute; right: -13px; top: 50%; width: 26px; height: 26px; margin-top: -13px; padding: 0; border-radius: 50%; border-color: var(--live); color: var(--live); background: var(--panel); cursor: crosshair; font-size: 11px; line-height: 1; }
+.acard .port:hover { background: var(--live); color: #06202a; }
+#asm-pills .pill { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: #12261a; border-color: #2f6a45; color: #d4f5df; font-size: 12px; max-width: 300px; }
+#asm-pills .pill span { overflow: hidden; text-overflow: ellipsis; }
+#asm-pills .pill.open { background: #2c2510; border-color: var(--accent); color: var(--accent); }
+#asm svg .a { fill: var(--accent); stroke: var(--accent); stroke-width: 2; }
+#asm svg .b { fill: #8691a0; stroke: #8691a0; stroke-width: 2; }
+#asm svg .hollow { fill: none; }
+#asm-bar { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; align-items: center; gap: 12px; pointer-events: none; }
+#asm-bar button { pointer-events: auto; border-color: var(--accent); color: var(--accent); font-weight: 600; }
+#asm-pick { position: absolute; z-index: 6; width: 300px; padding: 9px 10px 10px; display: flex; flex-direction: column; gap: 5px; border-radius: 9px; background: var(--panel); border: 1px solid var(--live); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+#asm-pick[hidden] { display: none; }
+#asm-pick .sub { margin: 0 0 2px; }
+#asm-pick button { display: flex; align-items: center; gap: 10px; height: 40px; text-align: left; white-space: normal; line-height: 1.2; }
+#asm-pick button.on { background: #12261a; border-color: #7ee081; color: #d4f5df; font-weight: 600; }
+#asm-pick button.plain { height: 26px; font-size: 11px; color: var(--muted); border-color: transparent; background: none; }
+#asm-pick button.plain:hover { color: var(--text); }
+#asm-pick svg { flex: none; }
+.acard.made { padding-top: 14px; }
+.acard.made .tag.make { position: absolute; top: -9px; left: 10px; background: var(--panel); }
+.acard .apic { position: relative; height: 104px; overflow: hidden; border-radius: 5px; background: #000; }
+.acard .aimg { position: absolute; left: 0; top: 50%; width: 100%; aspect-ratio: 1; margin-top: -50%; background-size: cover; background-position: center; pointer-events: none; }
+.acard .apic button { position: absolute; bottom: 4px; background: rgba(20, 24, 30, .85); }
+.acard .apic button[data-act="rot"] { right: 4px; }
+.acard .apic button { color: #fff; border-color: #5a6675; }
+.acard .apic button[data-act="pic"] { left: 4px; }
+#asm-preview { position: absolute; left: 0; right: 0; bottom: 0; max-height: 46%; overflow: auto; border-top: 1px solid var(--line); background: #12161c; text-align: center; }
+#asm-preview[hidden] { display: none; }
+#asm-preview svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+
+/* ---- job: notes and chat views */
+#notes, #chat { position: absolute; inset: 0; z-index: 4; overflow: hidden; background: #171b22; display: flex; justify-content: center; }
+#notes[hidden], #chat[hidden] { display: none; }
+#notes .page, #chat .page { width: min(820px, 100%); height: 100%; display: flex; flex-direction: column; padding: 14px 18px 12px; gap: 10px; box-sizing: border-box; }
+#notes-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+#notes-bar .tsep { width: 1px; height: 18px; background: var(--line); margin: 0 5px; }
+#notes-ed { flex: 1; overflow: auto; padding: 18px 22px; border: 1px solid var(--line); border-radius: 8px; background: #1d222b; font-size: 15px; line-height: 1.55; outline: none; user-select: text; -webkit-user-select: text; }
+#notes-ed:focus { border-color: var(--live); }
+#notes-ed:empty::before { content: attr(data-placeholder); color: var(--muted); }
+#notes-ed h1, .md h1 { font-size: 21px; margin: 16px 0 6px; }
+#notes-ed h2, .md h2 { font-size: 17px; margin: 14px 0 4px; }
+#notes-ed h3, .md h3 { font-size: 15px; margin: 12px 0 4px; }
+#notes-ed > :first-child, .md > :first-child { margin-top: 0; }
+#notes-ed p, .md p { margin: 0 0 8px; }
+#notes-ed ul, #notes-ed ol, .md ul, .md ol { margin: 0 0 8px; padding-left: 24px; }
+#notes-ed li, .md li { margin: 2px 0; }
+.md > :last-child { margin-bottom: 0; }
+.md code, #notes-ed code { font-family: ui-monospace, Menlo, monospace; font-size: .92em; background: rgba(255, 255, 255, .08); padding: 1px 4px; border-radius: 4px; }
+.md pre { overflow: auto; padding: 8px 10px; border-radius: 6px; background: #12161c; font-size: 12.5px; }
+.md table { border-collapse: collapse; margin: 0 0 8px; font-size: 13px; }
+.md th, .md td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
+#chat-log { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; user-select: text; -webkit-user-select: text; }
+#chat-log:empty { display: none; }
+#chat .msg { max-width: 88%; padding: 9px 13px; border-radius: 12px; font-size: 14.5px; line-height: 1.5; }
+#chat .msg.me { align-self: flex-end; background: #2a3a55; white-space: pre-wrap; }
+#chat .msg.ai { align-self: flex-start; background: #1d222b; border: 1px solid var(--line); }
+#chat .msg .looking { color: var(--muted); font-size: 12.5px; }
+#chat .msg .md + .looking:not(:empty) { margin-top: 6px; }
+#chat .msg button { margin-top: 8px; }
+#chat-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+#chat-empty[hidden] { display: none; }
+#chat-empty strong { font-size: 17px; }
+#chat-empty .row { justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#chat-empty button { height: 32px; border-radius: 999px; padding: 0 14px; }
+#chat-gate { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 8px; background: #2c2510; }
+#chat-gate[hidden] { display: none; }
+#chat-gate span { flex: 1; }
+#chat-form { display: flex; gap: 8px; align-items: flex-end; }
+#chat-form[hidden] { display: none; }
+#chat-input { flex: 1; resize: none; min-height: 44px; max-height: 160px; font-size: 14.5px; padding: 10px 12px; }
+#chat-send { height: 44px; min-width: 72px; }
+#chat .foot { min-height: 22px; font-size: 12px; }
+#job-view button { padding: 0 4px; }
+#notes-ed h1, #notes-ed h2, #notes-ed h3, .md h1, .md h2, .md h3 { color: var(--text); font-weight: 700; text-transform: none; letter-spacing: 0; padding: 0; border: 0; display: block; }
+#notes-ed *, .md * { font-family: inherit; }
+#notes-ed code, .md code, .md pre { font-family: ui-monospace, Menlo, monospace; }
+#chat-form textarea { font-family: inherit; width: auto; }
+#chat-form button { flex: none; width: auto; }
+
+/* ---- floating windows: Assembly, Notes and Chat can leave their tab */
+#job-all { margin: 6px 0 2px; color: var(--muted); }
+#job-view button.out { box-shadow: inset 0 -2px var(--live); }
+.fbar { position: absolute; top: 8px; right: 10px; z-index: 8; display: flex; align-items: center; gap: 8px; }
+.fbar .ftitle, .fgrip { display: none; }
+#asm:not(.float) #asm-bar { right: 96px; }
+#chat:not(.float) .page { padding-top: 40px; }
+#asm.float, #notes.float, #chat.float { position: fixed; inset: auto; z-index: 20; border: 1px solid var(--live); border-radius: 10px; box-shadow: 0 12px 36px rgba(0, 0, 0, .6); box-sizing: border-box; }
+#notes.float, #chat.float { padding-top: 30px; }
+.float > .fbar { top: 0; left: 0; right: 0; height: 30px; padding: 0 6px 0 12px; box-sizing: border-box; justify-content: space-between; background: #262d38; border-bottom: 1px solid var(--line); border-radius: 9px 9px 0 0; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+.float > .fbar .ftitle { display: inline; font-weight: 600; font-size: 12px; }
+.float > .fgrip { display: block; position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; z-index: 9; cursor: nwse-resize; touch-action: none; border-radius: 0 0 9px 0; background: linear-gradient(135deg, transparent 55%, var(--muted) 55%, var(--muted) 65%, transparent 65%, transparent 75%, var(--muted) 75%, var(--muted) 85%, transparent 85%); }
+.float .page { padding: 10px 10px 8px; }
+.float #notes-ed { padding: 12px 14px; font-size: 14px; }
+#asm.float #asm-bar { top: 38px; }
+#asm.float #asm-bar .muted { display: none; }

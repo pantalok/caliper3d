@@ -4,6 +4,7 @@
 // caliper-job.json in the photo folder; the package is a zip written next to it.
 import { state as pic, hooks, openImage, setTool, setMode, rotate, uncrop, renderSaved, changed as picChanged, is2D, remove as picRemove, toScreen, amend, splitSize } from './image2d.js';
 import { showBrief } from './brief.js';
+import { init as initAssist, reset as resetAssist, renderNotes, renderChat } from './assist.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -89,6 +90,8 @@ export async function open(folder) {
     job = saved.job || { version: 1, name: dir.split(/[\\/]/).filter(Boolean).pop() || 'job', goal: '', printer: '', cad: 'cadquery', parts: [], photos: {} };
     job.parts ||= [];
     job.photos ||= {};
+    job.pieces ||= [];
+    job.joints ||= [];
     giveColors();
     // sizes typed as "inner 53.9mm" before the tool understood that order: split them into name and value now
     for (const p of job.parts) for (const d of p.dims) {
@@ -103,24 +106,31 @@ export async function open(folder) {
     toast(`Could not open the job: ${e.message}`);
     return false;
   }
+  let moved = false;
   active = job.parts[0]?.id || null;
   current = null;
   document.body.classList.add('has-job');
   setMode('2d');
   history.replaceState(null, '', `?job=${encodeURIComponent(dir)}`);
+  resetAssist();
   $('#job-title').textContent = job.name;
-  $('#job-goal').value = job.goal || '';
+  // the goal used to be a small box in the side panel: it now lives at the top of the notes
+  if (job.goal?.trim()) { job.notes = [job.goal.trim(), job.notes || ''].filter((x) => x.trim()).join('\n\n'); job.goal = ''; moved = true; }
+  setView(job.notes?.trim() ? 'photos' : 'notes');
   $('#job-saved').textContent = saved.job ? 'saved' : '';
   renderAll();
   const first = files.find((f) => f === job.last) || files[0];
   if (first) await show(first);
-  if (!saved.job) dirty();
+  if (!saved.job || moved) dirty();
   return true;
 }
 async function close() {
   await flush();
   job = null;
-  document.body.classList.remove('has-job');
+  document.body.classList.remove('has-job', 'asm');
+  for (const id of ['#asm', '#notes', '#chat']) $(id).hidden = true;
+  view = 'photos';
+  resetAssist();
   history.replaceState(null, '', location.pathname);
   pic.store = null;
   window.dispatchEvent(new Event('resize'));
@@ -154,24 +164,21 @@ function renderAll() {
   renderPhoto();
 }
 const photosOf = (id) => files.filter((f) => !job.photos[f]?.skip && job.photos[f]?.parts.includes(id));
-/** The photo a size was typed on. */
-const photoOfDim = (id) => files.find((f) => (f === current && pic.store ? pic.items : job.photos[f]?.d?.items || []).some((it) => it.dimId === id));
 function renderCounts() { renderParts(); }
 // The list on the left only shows what was marked on the photos; everything is typed on the photo.
 function renderParts() {
   $('#parts-empty').hidden = job.parts.length > 0;
   $('#parts').innerHTML = job.parts.map((p) => {
     const n = photosOf(p.id).length;
-    const sizes = p.dims.filter((d) => d.value.trim()).map((d) => `<li data-dim="${d.id}" title="Show the photo this size is on"><b>${esc(d.value)}</b> ${esc(d.label)}</li>`).join('');
+    const sizes = p.dims.filter((d) => d.value.trim()).map((d) => `<li data-dim="${d.id}" title="Click to retype this size or say what it measures"><b>${esc(d.value)}</b> ${esc(d.label)}</li>`).join('');
     return `<li data-id="${p.id}"><div class="phead"><i class="dot" style="background:${color(p.id)}"></i><span class="pn">${esc(p.name) || 'Unnamed part'}</span><button class="x" data-act="rename" title="Rename this part" aria-label="Rename">✎</button><button class="x" data-act="del-part" title="Remove this part, its boxes and its sizes" aria-label="Remove">×</button></div><div class="cnt muted">${n ? `on ${n} photo${n > 1 ? 's' : ''}` : 'not boxed on any photo yet'}${sizes ? '' : ' · no sizes yet'}</div>${sizes ? `<ul class="sizes">${sizes}</ul>` : ''}</li>`;
   }).join('');
-  renderTodo();
-}
+  }
 /** What an AI would still have to guess about a part, judged from the names of its sizes. */
 function gaps(p) {
   const g = [], names = p.dims.map((d) => d.label).join(' | ');
   const unnamed = p.dims.filter((d) => d.value.trim() && !d.label.trim());
-  if (unnamed.length) g.push(`${unnamed.map((d) => d.value).join(', ')} ${unnamed.length > 1 ? 'have' : 'has'} no name: double-click it and say what it measures.`);
+  if (unnamed.length) g.push(`${unnamed.map((d) => d.value).join(', ')} ${unnamed.length > 1 ? 'have' : 'has'} no name: click it in the list above and add what it measures.`);
   const miss = [];
   if (!/\b(outer|outside|od)\b/i.test(names)) miss.push('outer diameter');
   if (!/\b(inner|inside|id|bore)\b/i.test(names)) miss.push('inner diameter');
@@ -179,24 +186,6 @@ function gaps(p) {
   if (!/(taper|back|second|ring|step|\bat\b)/i.test(names)) miss.push('a second diameter further back (taper or step)');
   if (miss.length) g.push(`not measured yet: ${miss.join('; ')}.`);
   return g;
-}
-function todo() {
-  const t = [];
-  if (!job.parts.length) t.push('Press <b>+ New part</b> on the photo, drag a box around one object and name it.');
-  for (const p of job.parts) {
-    const n = esc(p.name) || 'Unnamed part';
-    if (!photosOf(p.id).length) t.push(`${n}: box it on a photo.`);
-    else if (!p.dims.some((d) => d.value.trim())) t.push(`${n}: add its sizes with <b>Size</b>.`);
-    else for (const g of gaps(p)) t.push(`${n}: ${esc(g)}`);
-  }
-  const goal = (job.goal || '').trim();
-  if (!goal) t.push('Say what you want made (box above).');
-  else if (!/(over|outside|around|inside|into|plug|insert|sleeve)/i.test(goal)) t.push('In the box above, say how the new part meets each one: over the outside, or plugged inside.');
-  return t;
-}
-function renderTodo() {
-  const t = todo();
-  $('#job-todo').innerHTML = t.length ? `<div class="sub">Next</div><ul>${t.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<div class="sub ok">Ready to build</div>';
 }
 function renderStrip() {
   $('#strip').innerHTML = files.map((f, i) => {
@@ -370,10 +359,366 @@ hooks.onChange = () => {
   if (touched && !$('#parts').contains(document.activeElement)) renderParts();
 };
 
+// ---------------------------------------------------------------- assembly
+// A board of cards: the real objects from the photos, and the pieces to be made. A line between
+// two cards is a joint, and each joint says how the two meet.
+const HOW = {
+  over: { label: (a, b) => `${a} goes over ${b}`, brief: (a, b) => `**${a}** slides over the outside of **${b}**: the bore of ${a} must fit the outer diameter of ${b}.`, pic: '<rect x="4" y="9" width="34" height="10" rx="1" class="b"/><rect x="22" y="4" width="38" height="20" rx="2" class="a hollow"/>' },
+  inside: { label: (a, b) => `${a} goes inside ${b}`, brief: (a, b) => `**${a}** plugs inside **${b}**: the outside of ${a} must fit the inner diameter of ${b}.`, pic: '<rect x="4" y="4" width="34" height="20" rx="2" class="b hollow"/><rect x="22" y="9" width="38" height="10" rx="1" class="a"/>' },
+  butt: { label: () => 'End to end, no overlap', brief: (a, b) => `**${a}** and **${b}** meet end to end, with no overlap.`, pic: '<rect x="4" y="7" width="26" height="14" rx="1" class="b"/><rect x="34" y="7" width="26" height="14" rx="1" class="a"/>' },
+};
+const CARD_W = 190;
+/** A typed size in millimetres. */
+function toMm(v) {
+  const m = String(v).match(/(\d+(?:\.\d+)?)\s*(mm|cm|in|ft|m)?/i);
+  return m ? Number(m[1]) * { mm: 1, cm: 10, in: 25.4, ft: 304.8, m: 1000 }[(m[2] || 'mm').toLowerCase()] : null;
+}
+/** A part's outer or inner diameter, found by the words in its size names. */
+function diaOf(p, which) {
+  const re = which === 'outer' ? /\b(outer|outside|od)\b/i : /\b(inner|inside|id|bore)\b/i;
+  const d = p?.dims?.find((x) => re.test(x.label) && toMm(x.value));
+  return d ? toMm(d.value) : null;
+}
+/**
+ * A cross-section sketch of every piece to make with the parts it joins, to scale from the typed
+ * sizes, so a wrong "over" or "inside" shows at a glance. Left to right follows the cards on the board.
+ * Returns { svg, w, h } or null when there is nothing connected yet.
+ */
+export function preview(j) {
+  const xs = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const partOf = (id) => j.parts.find((p) => p.id === id);
+  const nameOf = (id) => ((partOf(id) || (j.pieces || []).find((p) => p.id === id))?.name || '').trim() || 'unnamed';
+  const rows = [];
+  for (const pc of j.pieces || []) {
+    const js = (j.joints || []).filter((x) => (x.a === pc.id || x.b === pc.id) && nameOf(x.a) && nameOf(x.b)).map((x) => {
+      const other = x.a === pc.id ? x.b : x.a;
+      // the joint as seen from the piece: does the piece go over the other, or inside it?
+      const how = x.how === 'butt' || !x.how ? x.how : (x.a === pc.id) === (x.how === 'over') ? 'over' : 'inside';
+      return { other, how, x: j.layout?.[other]?.x ?? 0 };
+    }).sort((a, b) => a.x - b.x);
+    for (let i = 0; i < js.length || (i === 0 && !js.length); i += 2) if (js.length) rows.push({ pc, L: js[i], R: js[i + 1] });
+  }
+  // two existing parts joined directly, with no piece to make between them
+  const direct = (j.joints || []).filter((x) => partOf(x.a) && partOf(x.b));
+  if (!rows.length && !direct.length) return null;
+  const W = 900, RH = 272, AM = '#ffb224', GR = '#8f9bab', OK = '#7ee081', TX = '#dde3ea', F = 'font-family="Helvetica, Arial, sans-serif"';
+  let out = '';
+  direct.forEach((x, di) => {
+    const y0 = (rows.length + di) * RH + 152;
+    const [l, r] = [x.a, x.b].sort((p, q) => (j.layout?.[p]?.x ?? 0) - (j.layout?.[q]?.x ?? 0));
+    const inner = !x.how || x.how === 'butt' ? null : x.how === 'inside' ? x.a : x.b; // the part that goes into the other
+    const dims = [l, r].map((id) => {
+      let od = diaOf(partOf(id), 'outer'), idd = diaOf(partOf(id), 'inner');
+      const q = { od: !od, id: !idd };
+      if (!od && !idd) { od = 50; idd = 45; } else if (!od) od = idd + 4; else if (!idd) idd = Math.max(od - 4, od * 0.85);
+      return { id, od, idd, q };
+    });
+    const k = 150 / Math.max(...dims.map((d) => d.od), 30), lap = inner ? 70 : 0;
+    let g = `<line x1="30" y1="${y0}" x2="${W - 30}" y2="${y0}" stroke="#55606e" stroke-width="1" stroke-dasharray="14 4 2 4"/>`;
+    dims.forEach((d, i) => {
+      const x0 = i ? 450 - lap / 2 : 70, x1 = i ? 830 : 450 + lap / 2, ro = (d.od / 2) * k, ri2 = (d.idd / 2) * k, mid = i ? 660 : 240;
+      const fill = d.id === inner ? '#c3ccd8' : '#6b7787';
+      for (const sgn of [-1, 1]) g += `<rect x="${x0}" y="${Math.min(y0 + sgn * ro, y0 + sgn * ri2)}" width="${x1 - x0}" height="${Math.max(ro - ri2, 3)}" fill="${fill}" fill-opacity="0.9" stroke="${fill}" stroke-width="1.5"/>`;
+      g += `<text x="${mid}" y="${y0 - 104}" text-anchor="middle" fill="${TX}" font-size="15" font-weight="700" ${F}>${xs(nameOf(d.id))}</text>`;
+      g += `<text x="${mid}" y="${y0 - 86}" text-anchor="middle" fill="${GR}" font-size="12" ${F}>${d.q.od ? 'outer Ø ?' : `outer Ø ${Number(d.od.toFixed(2))}`} · ${d.q.id ? 'inner Ø ?' : `inner Ø ${Number(d.idd.toFixed(2))}`} mm</text>`;
+    });
+    let note = 'how they meet: not chosen', bad = true;
+    if (x.how === 'butt') { note = 'end to end'; bad = false; }
+    else if (inner) {
+      const a = dims.find((d) => d.id === inner), b = dims.find((d) => d.id !== inner), gap = b.idd - a.od;
+      const head = `${xs(nameOf(a.id))} goes inside ${xs(nameOf(b.id))}`;
+      if (a.q.od || b.q.id) note = `${head} · ${a.q.od ? `${xs(nameOf(a.id))} outer` : `${xs(nameOf(b.id))} inner`} diameter not measured: fit is a guess`;
+      else if (gap < 0) note = `${head} · does not fit: outer ${Number(a.od.toFixed(2))} mm is larger than inner ${Number(b.idd.toFixed(2))} mm`;
+      else if (gap > 1.5) note = `${head} · loose: ${Number(gap.toFixed(2))} mm gap (outer ${Number(a.od.toFixed(2))} in inner ${Number(b.idd.toFixed(2))})`;
+      else { note = `${head} · fits: ${Number(gap.toFixed(2))} mm gap`; bad = false; }
+    }
+    g += `<text x="450" y="${y0 + 75 + 40}" text-anchor="middle" fill="${bad ? AM : OK}" font-size="13" ${F}>${note}</text>`;
+    out += g;
+  });
+  rows.forEach((row, ri) => {
+    const y0 = ri * RH + 152, ends = [row.L, row.R].filter(Boolean);
+    const known = ends.flatMap((e) => [diaOf(partOf(e.other), 'outer'), diaOf(partOf(e.other), 'inner')]).filter(Boolean);
+    const k = 150 / Math.max(...known, 30); // px per mm
+    const wall = Math.max(5, 3 * k);
+    const prof = {};
+    let g = `<line x1="30" y1="${y0}" x2="${W - 30}" y2="${y0}" stroke="#55606e" stroke-width="1" stroke-dasharray="14 4 2 4"/>`;
+    ends.forEach((e) => {
+      const side = e === row.L ? 'L' : 'R', p = partOf(e.other);
+      let od = diaOf(p, 'outer'), id = diaOf(p, 'inner');
+      const guessed = { od: !od, id: !id };
+      if (!od && !id) { od = 50; id = 45; } else if (!od) od = id + 4; else if (!id) id = Math.max(od - 4, od * 0.85);
+      const ro = (od / 2) * k, ri2 = (id / 2) * k;
+      const x0 = side === 'L' ? 70 : 600, x1 = side === 'L' ? 300 : 830; // the part; its open end faces the middle
+      const dash = guessed.od && guessed.id ? ' stroke-dasharray="6 4" fill-opacity="0.25"' : '';
+      for (const sgn of [-1, 1]) g += `<rect x="${x0}" y="${Math.min(y0 + sgn * ro, y0 + sgn * ri2)}" width="${x1 - x0}" height="${ro - ri2}" fill="${GR}" stroke="${GR}" stroke-width="1.5"${dash}/>`;
+      const mid = (x0 + x1) / 2;
+      g += `<text x="${mid}" y="${y0 - ro - 30}" text-anchor="middle" fill="${TX}" font-size="15" font-weight="700" ${F}>${xs(nameOf(e.other))}</text>`;
+      // the piece's end at this part
+      const need = e.how === 'over' ? 'outer' : e.how === 'inside' ? 'inner' : null;
+      const fit = need === 'outer' ? od : need === 'inner' ? id : null, missing = need && guessed[need === 'outer' ? 'od' : 'id'];
+      const rin = e.how === 'over' ? ro : e.how === 'inside' ? ri2 - wall : ri2, rout = e.how === 'over' ? ro + wall : e.how === 'inside' ? ri2 : ro;
+      const lap = e.how === 'butt' || !e.how ? 0 : 60;
+      prof[side] = { rin, rout, edge: side === 'L' ? x1 - lap : x0 + lap };
+      const note = !e.how ? 'how they meet: not chosen' : e.how === 'butt' ? 'end to end' : missing ? `${need} diameter not measured: shape is a guess` : `${xs((row.pc.name || 'piece').trim())} ${e.how === 'over' ? 'bore fits over' : 'plug fits inside'} ${Number(fit.toFixed(2))} mm`;
+      g += `<text x="${mid}" y="${y0 + ro + wall + 26}" text-anchor="middle" fill="${!e.how || missing ? AM : OK}" font-size="13" ${F}>${note}</text>`;
+      g += `<text x="${mid}" y="${y0 - ro - 12}" text-anchor="middle" fill="${GR}" font-size="12" ${F}>${guessed.od ? 'outer Ø ?' : `outer Ø ${Number(od.toFixed(2))}`} · ${guessed.id ? 'inner Ø ?' : `inner Ø ${Number(id.toFixed(2))}`} mm</text>`;
+    });
+    // the piece: its end at each part, joined through the middle
+    const L = prof.L, R = prof.R || { rin: L.rin, rout: L.rout, edge: 470 }, a = 360, b = R === prof.R ? 540 : 470;
+    for (const sgn of [-1, 1]) g += `<polygon points="${[[L.edge, L.rout], [a, L.rout], [b, R.rout], [R.edge, R.rout], [R.edge, R.rin], [b, R.rin], [a, L.rin], [L.edge, L.rin]].map(([x, r]) => `${x},${y0 + sgn * r}`).join(' ')}" fill="${AM}" fill-opacity="0.85" stroke="${AM}" stroke-width="1.5" stroke-linejoin="round"/>`;
+    g += `<text x="${(a + b) / 2}" y="${y0 + 5}" text-anchor="middle" fill="${AM}" font-size="15" font-weight="700" ${F}>${xs((row.pc.name || 'New piece').trim())}</text>`;
+    out += g;
+  });
+  const h = (rows.length + direct.length) * RH + 14;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${h}" width="${W}" height="${h}"><rect width="${W}" height="${h}" fill="#12161c"/><text x="16" y="22" fill="${GR}" font-size="12" ${F}>CROSS-SECTION PREVIEW · cut along the centre line · amber = piece to make, grey = existing · to scale where sizes are typed</text>${out}</svg>`;
+  return { svg, w: W, h };
+}
+const nodeOf = (id) => part(id) || job.pieces.find((x) => x.id === id);
+const nodeName = (id) => { const n = nodeOf(id); return (n?.name || '').trim() || (part(id) ? 'Unnamed part' : 'New piece'); };
+let view = 'photos'; // photos | assembly | notes | chat
+// Assembly, Notes and Chat can each leave the tabs and float as a window over the photo.
+const PANELS = { assembly: '#asm', notes: '#notes', chat: '#chat' };
+let floats = {}; // view -> { x, y, w, h } in page pixels
+try { floats = JSON.parse(localStorage.getItem('caliper-floats')) || {}; } catch { /* first run */ }
+for (const k of Object.keys(floats)) if (!PANELS[k]) delete floats[k];
+let topZ = 20;
+const shown = (v) => view === v || v in floats;
+const isAsm = () => shown('assembly');
+const keepFloats = () => localStorage.setItem('caliper-floats', JSON.stringify(floats));
+const front = (v) => { $(PANELS[v]).style.zIndex = ++topZ; };
+function tile(v) {
+  const vp = $('#viewport'), r = vp.getBoundingClientRect(), W = vp.clientWidth, H = vp.clientHeight - 96, half = Math.round(H / 2), split = Math.round(W * 0.58);
+  if (v === 'notes') return { x: r.left + split, y: r.top + 8, w: W - split - 8, h: half - 12 };
+  if (v === 'chat') return { x: r.left + split, y: r.top + half + 4, w: W - split - 8, h: H - half - 4 };
+  return { x: r.left + 8, y: r.top + half + 4, w: split - 16, h: H - half - 4 };
+}
+function fit(f) {
+  const W = innerWidth, H = innerHeight; // windows may sit over the side panels too
+  f.w = Math.round(Math.min(Math.max(f.w, 300), W));
+  f.h = Math.round(Math.min(Math.max(f.h, 220), H));
+  f.x = Math.round(Math.min(Math.max(f.x, 60 - f.w), W - 60));
+  f.y = Math.round(Math.min(Math.max(f.y, 0), H - 32));
+  return f;
+}
+function applyFloat(v) {
+  const el = $(PANELS[v]), f = floats[v];
+  el.classList.toggle('float', !!f);
+  if (f) fit(f);
+  el.style.left = f ? `${f.x}px` : '';
+  el.style.top = f ? `${f.y}px` : '';
+  el.style.width = f ? `${f.w}px` : '';
+  el.style.height = f ? `${f.h}px` : '';
+  if (!f) el.style.zIndex = '';
+  const b = el.querySelector('.fbtn');
+  b.textContent = f ? 'Dock' : '⧉ Float';
+  b.title = f ? 'Put this back into its tab' : 'Open this as a window over the photo, so both stay in view';
+}
+function setFloat(v, on, box) {
+  if (on) { floats[v] = box || floats[v] || tile(v); front(v); } else delete floats[v];
+  keepFloats();
+  setView(on ? view : v);
+}
+for (const [v, sel] of Object.entries(PANELS)) {
+  const el = $(sel);
+  el.insertAdjacentHTML('afterbegin', `<div class="fbar"><span class="ftitle">${v[0].toUpperCase() + v.slice(1)}</span><button class="mini fbtn" type="button"></button></div><div class="fgrip"></div>`);
+  el.querySelector('.fbtn').addEventListener('click', () => setFloat(v, !(v in floats)));
+  el.addEventListener('pointerdown', () => { if (v in floats) front(v); }, true);
+  const drag = (handle, move) => handle.addEventListener('pointerdown', (e) => {
+    const f = floats[v];
+    if (!f || e.button || e.target.closest('button')) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const from = { ...f, px: e.clientX, py: e.clientY };
+    const on = (ev) => { move(f, from, ev.clientX - from.px, ev.clientY - from.py); applyFloat(v); if (v === 'assembly') drawJoints(); };
+    const off = () => { handle.removeEventListener('pointermove', on); handle.removeEventListener('pointerup', off); handle.removeEventListener('pointercancel', off); keepFloats(); };
+    handle.addEventListener('pointermove', on);
+    handle.addEventListener('pointerup', off);
+    handle.addEventListener('pointercancel', off);
+  });
+  drag(el.querySelector('.fbar'), (f, o, dx, dy) => { f.x = o.x + dx; f.y = o.y + dy; });
+  drag(el.querySelector('.fgrip'), (f, o, dx, dy) => { f.w = o.w + dx; f.h = o.h + dy; });
+}
+$('#job-all').addEventListener('click', () => {
+  if (Object.keys(floats).length) floats = {};
+  else for (const v of Object.keys(PANELS)) { floats[v] = tile(v); front(v); }
+  keepFloats();
+  setView(view in floats ? 'photos' : view);
+});
+function setView(v) {
+  if (!job) return;
+  if (v in floats) { front(v); v = view in floats ? 'photos' : view; } // it is already open as a window
+  const was = view;
+  view = v;
+  document.body.classList.toggle('asm', v !== 'photos'); // everything of the photo editor is hidden off the Photos view
+  for (const b of document.querySelectorAll('#job-view button')) { b.classList.toggle('on', b.dataset.v === v); b.classList.toggle('out', b.dataset.v in floats); }
+  $('#job-all').textContent = Object.keys(floats).length ? 'Collapse back into tabs' : '⧉ Show all at once';
+  for (const [k, sel] of Object.entries(PANELS)) { $(sel).hidden = !shown(k); applyFloat(k); }
+  if (was !== v) setTool(null);
+  if (shown('assembly')) renderAsm();
+  if (shown('notes')) renderNotes();
+  if (shown('chat')) renderChat();
+  if (v === 'notes' && was !== v) $('#notes-ed').focus();
+  else if (v === 'chat' && was !== v) $('#chat-input').focus();
+  if (v === 'photos') window.dispatchEvent(new Event('resize'));
+}
+function place(id, i, row) {
+  job.layout ||= {};
+  return (job.layout[id] ||= { x: 40 + i * (CARD_W + 90), y: row ? 330 : 70 });
+}
+function renderAsm() {
+  if (!job || !isAsm()) return;
+  $('#asm-empty').hidden = job.parts.length + job.pieces.length > 0;
+  const card = (n, i, made) => {
+    const at = place(n.id, i, made);
+    const mine = made ? [] : photosOf(n.id);
+    const order = [...mine.filter((x) => job.photos[x].parts.length === 1), ...mine.filter((x) => job.photos[x].parts.length !== 1)]; // photos of this part alone first
+    const f = order[(at.pic || 0) % (order.length || 1)];
+    const sizes = made ? '' : n.dims.filter((d) => d.value.trim()).slice(0, 4).map((d) => `<li><b>${esc(d.value)}</b> ${esc(d.label)}</li>`).join('');
+    return `<div class="acard${made ? ' made' : ''}" data-id="${n.id}" style="left:${at.x}px;top:${at.y}px">
+      <div class="ahead">${made ? '<span class="tag make">to make</span>' : `<i class="dot" style="background:${color(n.id)}"></i>`}${made ? `<input type="text" class="aname" value="${esc(n.name)}" placeholder="Name, e.g. Connector" aria-label="Name of the piece to make">` : `<span class="aname">${esc(n.name) || 'Unnamed part'}</span>`}${made ? '<button class="x" data-act="del" title="Remove this piece and its connections" aria-label="Remove">×</button>' : ''}</div>
+      ${made ? `<textarea class="anote" rows="2" placeholder="Anything about it: straight or angled, how long…" aria-label="Notes">${esc(n.notes || '')}</textarea>` : `${f ? `<div class="apic"><div class="aimg" style="background-image:url('${esc(fileURL(f, 240))}');transform:rotate(${at.rot || 0}deg)"></div><button class="mini" data-act="rot" title="Turn this picture a quarter, so the part points the way it does in the assembly">⟳ Turn</button>${order.length > 1 ? `<button class="mini" data-act="pic" title="Show another photo of this part">Photo ${((at.pic || 0) % order.length) + 1}/${order.length} ▸</button>` : ''}</div>` : ''}${sizes ? `<ul class="sizes">${sizes}</ul>` : ''}`}
+      <button class="port" title="Drag from here to another card to connect the two" aria-label="Connect to another card">●</button>
+    </div>`;
+  };
+  $('#asm-cards').innerHTML = job.parts.map((p, i) => card(p, i, false)).join('') + job.pieces.map((p, i) => card(p, i, true)).join('');
+  drawJoints();
+}
+function center(id) {
+  const el = document.querySelector(`.acard[data-id="${id}"]`);
+  return el ? { x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight / 2 } : null;
+}
+// Where the line from a card's centre towards (tx, ty) leaves the card, so a label can sit in the gap between two cards.
+function edge(id, tx, ty) {
+  const el = document.querySelector(`.acard[data-id="${id}"]`), c = center(id);
+  const dx = tx - c.x, dy = ty - c.y;
+  const t = Math.min(1, dx ? el.offsetWidth / 2 / Math.abs(dx) : 1, dy ? el.offsetHeight / 2 / Math.abs(dy) : 1);
+  return { x: c.x + dx * t, y: c.y + dy * t };
+}
+function drawJoints(temp) {
+  job.joints = job.joints.filter((j) => nodeOf(j.a) && nodeOf(j.b));
+  let lines = '', pills = '';
+  const spots = [];
+  for (const j of job.joints) {
+    const a = center(j.a), b = center(j.b);
+    if (!a || !b) continue;
+    lines += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="${j.how ? '' : 'open'}"/>`;
+    const ea = edge(j.a, b.x, b.y), eb = edge(j.b, a.x, a.y);
+    const at = { x: (ea.x + eb.x) / 2, y: (ea.y + eb.y) / 2 };
+    if (Math.hypot(eb.x - ea.x, eb.y - ea.y) < 240) { // cards too close for the label to fit between: put it under them
+      const els = [j.a, j.b].map((id) => document.querySelector(`.acard[data-id="${id}"]`));
+      at.y = Math.max(...els.map((el) => el.offsetTop + el.offsetHeight)) + 24;
+    }
+    while (spots.some((q) => Math.abs(q.x - at.x) < 280 && Math.abs(q.y - at.y) < 32)) at.y += 34; // labels never sit on each other
+    spots.push(at);
+    const text = HOW[j.how] ? HOW[j.how].label(nodeName(j.a), nodeName(j.b)) : 'How do they meet? Click';
+    pills += `<button class="pill${j.how ? '' : ' open'}" data-joint="${j.id}" style="left:${at.x}px;top:${at.y}px" title="Click to change how these two meet, or to remove the connection">${HOW[j.how] ? `<svg viewBox="0 0 64 28" width="46" height="20">${HOW[j.how].pic}</svg>` : ''}<span>${esc(text)}</span></button>`;
+  }
+  if (temp) lines += `<line x1="${temp.a.x}" y1="${temp.a.y}" x2="${temp.b.x}" y2="${temp.b.y}" class="temp"/>`;
+  $('#asm-lines').innerHTML = lines;
+  $('#asm-pills').innerHTML = pills;
+  const pv = preview(job);
+  $('#asm-preview').hidden = !pv;
+  $('#asm-preview').innerHTML = pv ? pv.svg : '';
+}
+function pickHow(j) {
+  const a = center(j.a), b = center(j.b), box = $('#asm-pick');
+  const A = nodeName(j.a), B = nodeName(j.b);
+  box.dataset.joint = j.id;
+  box.innerHTML = `<div class="sub">How do they meet?</div>${Object.entries(HOW).map(([k, h]) => `<button data-how="${k}" class="${j.how === k ? 'on' : ''}"><svg viewBox="0 0 64 28" width="64" height="28">${h.pic}</svg><span>${esc(h.label(A, B))}</span></button>`).join('')}${A !== B ? `<button data-how="swap" class="plain">Swap: ${esc(B)} goes over / inside ${esc(A)} instead</button>` : ''}<button data-how="remove" class="plain">Remove this connection</button>`;
+  box.hidden = false;
+  const v = $('#asm');
+  box.style.left = `${Math.max(8, Math.min(v.clientWidth - box.offsetWidth - 8, (a.x + b.x) / 2 - box.offsetWidth / 2))}px`;
+  box.style.top = `${Math.max(8, Math.min(v.clientHeight - box.offsetHeight - 8, (a.y + b.y) / 2 + 18))}px`;
+}
+$('#asm-pick').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-how]'), j = job.joints.find((x) => x.id === $('#asm-pick').dataset.joint);
+  if (!b || !j) return;
+  if (b.dataset.how === 'remove') job.joints = job.joints.filter((x) => x !== j);
+  else if (b.dataset.how === 'swap') { [j.a, j.b] = [j.b, j.a]; dirty(); drawJoints(); return pickHow(j); }
+  else j.how = b.dataset.how;
+  $('#asm-pick').hidden = true;
+  dirty();
+  drawJoints();
+});
+$('#asm-pills').addEventListener('click', (e) => {
+  const b = e.target.closest('.pill'), j = b && job.joints.find((x) => x.id === b.dataset.joint);
+  if (j) pickHow(j);
+});
+$('#asm-add').addEventListener('click', () => {
+  const p = { id: uid(), name: `Connector${job.pieces.length ? ` ${job.pieces.length + 1}` : ''}`, notes: '' };
+  job.pieces.push(p);
+  dirty();
+  renderAsm();
+  document.querySelector(`.acard[data-id="${p.id}"] .aname`)?.select();
+});
+$('#asm-cards').addEventListener('input', (e) => {
+  const el = e.target.closest('.acard'), p = el && job.pieces.find((x) => x.id === el.dataset.id);
+  if (!p) return;
+  if (e.target.classList.contains('aname')) { p.name = e.target.value; drawJoints(); }
+  else if (e.target.classList.contains('anote')) p.notes = e.target.value;
+  dirty();
+});
+$('#asm-cards').addEventListener('click', (e) => {
+  const el = e.target.closest('.acard'), act = e.target.closest('[data-act]')?.dataset.act;
+  if (!el || !act) return;
+  const at = job.layout[el.dataset.id];
+  if (act === 'rot') at.rot = ((at.rot || 0) + 90) % 360;
+  else if (act === 'pic') at.pic = (at.pic || 0) + 1;
+  else if (act === 'del') {
+    job.pieces = job.pieces.filter((x) => x.id !== el.dataset.id);
+    delete job.layout?.[el.dataset.id];
+  } else return;
+  dirty();
+  renderAsm();
+});
+// drag a card to move it; drag from its ● to another card to connect the two
+let asmDrag = null;
+$('#asm-cards').addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.acard');
+  if (!el || e.button !== 0) return;
+  $('#asm-pick').hidden = true;
+  const port = e.target.closest('.port');
+  if (!port && e.target.closest('input, textarea, button')) return;
+  const r = $('#asm').getBoundingClientRect();
+  asmDrag = { id: el.dataset.id, el, port: !!port, dx: e.clientX - r.left - el.offsetLeft, dy: e.clientY - r.top - el.offsetTop };
+  $('#asm-cards').setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+$('#asm-cards').addEventListener('pointermove', (e) => {
+  if (!asmDrag) return;
+  const v = $('#asm'), r = v.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (asmDrag.port) return drawJoints({ a: center(asmDrag.id), b: { x, y } });
+  const at = job.layout[asmDrag.id];
+  at.x = Math.round(Math.max(0, Math.min(v.clientWidth - asmDrag.el.offsetWidth, x - asmDrag.dx)));
+  at.y = Math.round(Math.max(44, Math.min(v.clientHeight - asmDrag.el.offsetHeight - ($('#asm-preview').hidden ? 0 : $('#asm-preview').offsetHeight), y - asmDrag.dy)));
+  asmDrag.el.style.left = `${at.x}px`;
+  asmDrag.el.style.top = `${at.y}px`;
+  drawJoints();
+});
+$('#asm-cards').addEventListener('pointerup', (e) => {
+  const d = asmDrag;
+  asmDrag = null;
+  if (!d) return;
+  if (d.port) {
+    const to = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest?.('.acard')).find((x) => x && x.dataset.id !== d.id);
+    if (to) {
+      let j = job.joints.find((x) => (x.a === d.id && x.b === to.dataset.id) || (x.b === d.id && x.a === to.dataset.id));
+      // said from the side of the piece to be made: "Connector goes over Hose"
+      if (!j) { const made = (id) => job.pieces.some((x) => x.id === id); const [a, b] = !made(d.id) && made(to.dataset.id) ? [to.dataset.id, d.id] : [d.id, to.dataset.id]; job.joints.push((j = { id: uid(), a, b, how: '' })); }
+      drawJoints();
+      pickHow(j);
+    } else drawJoints();
+  }
+  dirty();
+});
+$('#job-view').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-v]');
+  if (b) setView(b.dataset.v);
+});
+
 // ------------------------------------------------------------------ events
 $('#job-start').addEventListener('click', () => offered && open(offered.dir));
 $('#job-close').addEventListener('click', close);
-$('#job-goal').addEventListener('input', (e) => { job.goal = e.target.value; dirty(); renderTodo(); });
 function removePart(p) {
   const gone = (it) => it.part === p.id && (it.type === 'tag' || it.dimId);
   for (const r of Object.values(job.photos)) {
@@ -393,6 +738,50 @@ function removePart(p) {
   dirty();
   renderAll();
 }
+/** Clicking a size in the list: bring up a photo it is drawn on, light it up there, and open it for retyping. */
+async function openSize(p, id) {
+  const on = (f) => (f === current && pic.store ? pic.items : job.photos[f]?.d?.items || []).some((it) => it.dimId === id);
+  const f = current && on(current) ? current : files.find(on);
+  if (f && f !== current) await show(f);
+  const it = pic.store && pic.items.find((x) => x.dimId === id);
+  if (it) { pic.sel = it.id; picChanged(); }
+  const li = document.querySelector(`#parts li[data-dim="${id}"]`);
+  if (li) editSize(p, li);
+}
+/** Retype a size right in the list: the number, what it measures, or both, in either order. */
+function editSize(p, li) {
+  const d = p.dims.find((x) => x.id === li.dataset.dim);
+  if (!d) return;
+  li.innerHTML = '<input type="text" spellcheck="false" autocomplete="off" aria-label="Size and what it measures" placeholder="e.g. 32 mm mouth to latch tab">';
+  const inp = li.firstChild;
+  inp.value = [d.value, d.label].filter(Boolean).join(' ');
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    done = true;
+    const v = inp.value.trim();
+    if (keep && v && v !== [d.value, d.label].filter(Boolean).join(' ')) {
+      const s = splitSize(v);
+      d.value = s.text;
+      d.label = s.name || '';
+      const fix = (it) => { if (it.dimId === d.id) { it.text = d.value; it.name = d.label; } };
+      for (const r of Object.values(job.photos)) r.d?.items?.forEach(fix);
+      if (pic.store) pic.items.forEach(fix);
+      dirty();
+    }
+    inp.blur();
+    if (pic.store) picChanged(); // redraws the labels on the open photo
+    renderParts();
+  };
+  inp.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  };
+  inp.onblur = () => finish(true);
+}
 $('#parts').addEventListener('click', (e) => {
   const li = e.target.closest('#parts > li');
   const p = li && part(li.dataset.id);
@@ -409,10 +798,7 @@ $('#parts').addEventListener('click', (e) => {
     dirty();
     renderAll();
     if (pic.store) picChanged();
-  } else if (size) {
-    const f = photoOfDim(size.dataset.dim);
-    if (f && f !== current) show(f);
-  }
+  } else if (size && !size.querySelector('input')) openSize(p, size.dataset.dim);
 });
 
 $('#strip').addEventListener('click', (e) => {
@@ -449,7 +835,7 @@ $('#rot-l').addEventListener('click', () => rotate(-1));
 $('#rot-r').addEventListener('click', () => rotate(1));
 $('#uncrop').addEventListener('click', uncrop);
 window.addEventListener('keydown', (e) => {
-  if (!job || !is2D() || document.querySelector('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!job || view !== 'photos' || !is2D() || document.querySelector('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
   const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
   if (!step || !files.length) return;
   e.preventDefault();
@@ -492,12 +878,14 @@ export function zip(entries) {
 const jpeg = (canvas) => new Promise((res) => canvas.toBlob(async (b) => res(new Uint8Array(await b.arrayBuffer())), 'image/jpeg', 0.86));
 
 /** The brief: everything the AI needs, in the order it needs it. */
-export function brief(j, shots) {
+export function brief(j, shots, sketch = false) {
   const nm = (p) => p?.name?.trim() || 'Unnamed part';
   const byId = (id) => j.parts.find((p) => p.id === id);
   const L = [`# CAD job: ${j.name}`, ''];
   L.push('This package asks you to design 3D-printable parts from photos and hand measurements. Read this file first, then look at every picture in `photos/`.', '');
-  L.push('## What I want', j.goal.trim() || '_(not written yet: ask me)_', '');
+  // what I want and my notes are one text now; its headings are pushed down so they stay inside this section
+  const want = [j.goal || '', (j.notes || '').trim().replace(/^(#{1,3}) /gm, '##$1 ')].filter((x) => x.trim()).join('\n\n');
+  L.push('## What I want (my notes)', '', want || '_(not written yet: ask me)_', '');
   const makes = j.parts.filter((p) => p.role === 'make'), exist = j.parts.filter((p) => p.role !== 'make');
   L.push('## How to work', '');
   L.push('1. **Trust the typed sizes.** Sizes marked “typed by me” were measured on the real object with a caliper or ruler. Use them as given.');
@@ -544,6 +932,22 @@ export function brief(j, shots) {
       L.push('');
     } else if (p.role !== 'make') L.push('_No photo is tagged to this part._', '');
   };
+  const pieces = j.pieces || [], has = (id) => byId(id) || pieces.some((x) => x.id === id), joints = (j.joints || []).filter((x) => has(x.a) && has(x.b));
+  const name = (id) => { const n = byId(id) || pieces.find((x) => x.id === id); return (n?.name || '').trim() || 'unnamed'; };
+  if (pieces.length || joints.length) {
+    L.push('## Assembly: what to make and how the pieces connect', '');
+    if (pieces.length) {
+      L.push('Pieces to design and print:', '');
+      for (const p of pieces) L.push(`- **${name(p.id)}**${p.notes?.trim() ? `: ${p.notes.trim().replace(/\s*\n\s*/g, ' ')}` : ''}`);
+      L.push('');
+    }
+    if (joints.length) {
+      L.push('Connections (each is one fit to design):', '');
+      joints.forEach((x, i) => L.push(`${i + 1}. ${HOW[x.how] ? HOW[x.how].brief(name(x.a), name(x.b)) : `**${name(x.a)}** connects to **${name(x.b)}**, but how they meet is not said: ask me.`}`));
+      L.push('', 'Everything not listed as a piece to design exists already and must not be changed.', '');
+      if (sketch) L.push('`assembly.png` is my cross-section sketch of these connections: amber is the piece to make, grey the existing objects, drawn to scale where I typed the sizes. It shows which way round I mean each fit. It is not a design: lengths, wall thickness and the shape between the two ends are yours to work out.', '');
+    }
+  }
   if (makes.length) { L.push('## Parts to design', ''); makes.forEach(describe); }
   if (exist.length) { L.push('## The real objects in the photos', '', 'These exist already. What I want made (above) has to fit them.', ''); exist.forEach(describe); }
 
@@ -559,14 +963,16 @@ export function brief(j, shots) {
   L.push('', 'Pictures in `photos/` carry my markings (lines, sizes, notes). Where a picture is marked there is an unmarked copy with the same name in `photos/clean/`. Pictures were cropped and turned by me; the longest side is at most 1600 px. Every mark has a number (#1, #2…) in its label; “photo 03 mark #2” in this file is the label starting with #2 on photo 03. All label text is horizontal and sits next to its mark; where two would overlap, one is moved and joined to its place by a thin line. A size label is always joined by a thin line to a dot at the middle of the arrow it belongs to. Each marked picture has a strip along the bottom saying what it shows. In the markings, a dashed box with a name in capitals shows where that part is in the photo; the same name on several photos is the same physical object seen from different sides. A green double-headed arrow is a size I measured on the real object and typed in: it spans the thing measured, and its label reads “what it is: size”. A red arrow points at a feature and a red box surrounds one, each with my words for it. Amber, if present, is a size scaled from the photo.', '');
 
   const q = [];
-  if (!j.goal.trim()) q.push('The goal is not written down.');
+  if (!(j.goal || '').trim() && !(j.notes || '').trim()) q.push('The goal is not written down.');
   for (const p of j.parts) {
     for (const d of p.dims) if (d.label.trim() && !d.value.trim()) q.push(`${nm(p)}: “${d.label.trim()}” has no value.`);
     if (p.role !== 'make' && !p.dims.some((d) => d.value.trim())) q.push(`${nm(p)}: no typed sizes at all.`);
     if (p.role === 'make' && !p.ends.some((e) => e.to && byId(e.to))) q.push(`${nm(p)}: it is not said which parts it joins.`);
   }
   for (const p of j.parts) for (const g of gaps(p)) q.push(`${nm(p)}: ${g}`);
-  if (j.goal.trim() && !/(over|outside|around|inside|into|plug|insert|sleeve)/i.test(j.goal)) q.push('It is not said whether the new part goes over the outside of each object or plugs inside it.');
+  if (!pieces.length) q.push('No piece to design is set up in the assembly: confirm with me what to make.');
+  for (const p of pieces) if (!joints.some((x) => x.a === p.id || x.b === p.id)) q.push(`${name(p.id)}: it is not connected to anything in the assembly.`);
+  for (const x of joints) if (!HOW[x.how]) q.push(`${name(x.a)} and ${name(x.b)}: how they meet (over, inside, end to end) is not said.`);
   L.push('## Open questions', '');
   if (q.length) q.forEach((x) => L.push(`- ${x}`));
   else L.push('- None noted by the tool. Still ask about anything a photo leaves unclear: tapers, how deep a part can slide on, and what is in the way.');
@@ -574,36 +980,56 @@ export function brief(j, shots) {
   return L.join('\n');
 }
 
-async function build() {
-  if (!job) return;
+/** Everything the package holds, as files in memory: the brief, the job data, the photos with their markings and the assembly sketch. */
+async function pack(progress = () => {}) {
   await flush();
   const list = files.filter((f) => !job.photos[f]?.skip);
-  if (!list.length) return toast('There are no photos to pack');
+  if (!list.length) throw new Error('there are no photos to pack');
   const entries = [], shots = [], enc = new TextEncoder();
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i], r = rec(f);
+    progress(i + 1, list.length);
+    const resp = await fetch(fileURL(f));
+    if (!resp.ok) throw new Error(`${short(f)}: ${(await resp.json().catch(() => ({}))).error || resp.statusText}`);
+    const bmp = await createImageBitmap(await resp.blob());
+    const ps = r.parts.filter(part);
+    const n = String(i + 1).padStart(2, '0');
+    const out = renderSaved(bmp, r.d || {}, 1600, [
+      [`Photo ${n}`, ps.length ? `shows ${ps.map((id) => (part(id).name.trim() || 'unnamed part').toUpperCase()).join(' and ')}` : '', r.view, r.caption.trim()].filter(Boolean).join(' · '),
+      'Dashed box + NAME = a part.  Green double arrow = size measured on the real object; its label is joined to it by a line and a dot.',
+      'Red arrow / box = a feature.  #n = the mark number used in BRIEF.md.',
+    ]);
+    bmp.close?.();
+    const base = [n, slug(ps.map((id) => part(id).name).join(' and ')) || 'untagged', slug(r.view.split(/[,(]/)[0])].filter(Boolean).join('-');
+    const file = `photos/${base}.jpg`;
+    entries.push({ name: file, data: await jpeg(out.marked) });
+    if (out.hasMarks) entries.push({ name: `photos/clean/${base}.jpg`, data: await jpeg(out.clean) });
+    shots.push({ n, file, source: f, parts: ps, view: r.view, caption: r.caption.trim(), notes: (r.d?.notes || '').trim(), rows: out.rows.filter((x) => x.type !== 'tag'), boxed: out.rows.filter((x) => x.type === 'tag').map((x) => x.part) });
+  }
+  const pv = preview(job);
+  if (pv) {
+    entries.push({ name: 'assembly.png', data: await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = pv.w * 2;
+        c.height = pv.h * 2;
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        c.toBlob(async (bl) => res(new Uint8Array(await bl.arrayBuffer())), 'image/png');
+      };
+      im.onerror = () => rej(new Error('could not draw the assembly sketch'));
+      im.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(pv.svg)}`;
+    }) });
+  }
+  const text = brief(job, shots, !!pv);
+  const data = { ...job, photos: undefined, last: undefined, chat: undefined, notes: undefined, packed: shots.map(({ rows, ...s }) => ({ ...s, marks: rows })) };
+  entries.unshift({ name: 'BRIEF.md', data: enc.encode(text) }, { name: 'job.json', data: enc.encode(JSON.stringify(data, null, 1)) });
+  return { entries, text };
+}
+async function build() {
+  if (!job) return;
   try {
-    for (let i = 0; i < list.length; i++) {
-      const f = list[i], r = rec(f);
-      busy(`Preparing photo ${i + 1} of ${list.length}…`);
-      const resp = await fetch(fileURL(f));
-      if (!resp.ok) throw new Error(`${short(f)}: ${(await resp.json().catch(() => ({}))).error || resp.statusText}`);
-      const bmp = await createImageBitmap(await resp.blob());
-      const ps = r.parts.filter(part);
-      const n = String(i + 1).padStart(2, '0');
-      const out = renderSaved(bmp, r.d || {}, 1600, [
-        [`Photo ${n}`, ps.length ? `shows ${ps.map((id) => (part(id).name.trim() || 'unnamed part').toUpperCase()).join(' and ')}` : '', r.view, r.caption.trim()].filter(Boolean).join(' · '),
-        'Dashed box + NAME = a part.  Green double arrow = size measured on the real object; its label is joined to it by a line and a dot.',
-        'Red arrow / box = a feature.  #n = the mark number used in BRIEF.md.',
-      ]);
-      bmp.close?.();
-      const base = [n, slug(ps.map((id) => part(id).name).join(' and ')) || 'untagged', slug(r.view.split(/[,(]/)[0])].filter(Boolean).join('-');
-      const file = `photos/${base}.jpg`;
-      entries.push({ name: file, data: await jpeg(out.marked) });
-      if (out.hasMarks) entries.push({ name: `photos/clean/${base}.jpg`, data: await jpeg(out.clean) });
-      shots.push({ n, file, source: f, parts: ps, view: r.view, caption: r.caption.trim(), notes: (r.d?.notes || '').trim(), rows: out.rows.filter((x) => x.type !== 'tag'), boxed: out.rows.filter((x) => x.type === 'tag').map((x) => x.part) });
-    }
-    const text = brief(job, shots);
-    const data = { ...job, photos: undefined, last: undefined, packed: shots.map(({ rows, ...s }) => ({ ...s, marks: rows })) };
-    entries.unshift({ name: 'BRIEF.md', data: enc.encode(text) }, { name: 'job.json', data: enc.encode(JSON.stringify(data, null, 1)) });
+    const { entries, text } = await pack((i, n) => busy(`Preparing photo ${i} of ${n}…`));
     busy('Writing the package…');
     const name = `${slug(job.name) || 'job'}-cad-package.zip`;
     const saved = await post(name, zip(entries));
@@ -621,5 +1047,7 @@ async function build() {
 }
 $('#job-build').addEventListener('click', build);
 
+initAssist({ job: () => job, dir: () => dir, dirty, pack, toast });
+
 /** For the console and automated checks. */
-export const api = { open, close, show, build, flush, get job() { return job; }, get files() { return files; }, get current() { return current; }, todo };
+export const api = { open, close, show, build, flush, get job() { return job; }, get files() { return files; }, get current() { return current; } };
