@@ -200,7 +200,8 @@
         </div>
         <div id="lay-sel" hidden></div>
       </div>
-      <div id="lay-view">
+      <div id="lay-view" class="s0">
+       <div id="lay-stage">
         <canvas id="lay-gl"></canvas>
         <div id="lay-tip" hidden></div>
         <div id="lay-bar" class="floatbar" role="toolbar" aria-label="View">
@@ -216,7 +217,18 @@
         </div>
         <div id="lay-fit" hidden></div>
         <div id="lay-hint" hidden></div>
+        <div id="lay-cut" class="floatbar" role="toolbar" aria-label="Look inside">
+          <button id="cut-on" class="toggle" title="Cut the 3D view open along a flat plane to look inside">Cut open</button>
+          <div class="seg" id="cut-panes" title="Flat drawings of the cut, next to the 3D view"><button data-panes="0" title="Only the 3D view">3D</button><button data-panes="1" title="The 3D view and one flat slice">+ slice</button><button data-panes="3" title="The 3D view with the top, front and side slices together">+ 3 slices</button></div>
+          <span class="sep when-on" hidden></span>
+          <div class="seg when-on" id="cut-axis" hidden><button data-axis="2" title="A level cut, seen from the top: shows X and Y">Top (XY)</button><button data-axis="1" title="An upright cut, seen from the front: shows X and Z">Front (XZ)</button><button data-axis="0" title="An upright cut, seen from the side: shows Y and Z">Side (YZ)</button></div>
+          <span class="when-on" id="cut-at" hidden></span>
+          <input class="when-on" id="cut-pos" type="range" aria-label="Where the cut is" hidden>
+          <input class="when-on" id="cut-num" type="number" step="0.5" aria-label="Where the cut is, in mm" hidden><span class="when-on muted" hidden>mm</span>
+          <button id="cut-flip" class="toggle" title="Keep the other side of the cut" hidden>Flip</button>
+        </div>
         <div id="lay-empty" class="empty"><div class="empty-card"><strong>Build around the parts you have</strong><span>1. Drop the 3D files of the real parts here (STL or STEP): a board, an antenna, a battery.</span><span>2. Put them where they should sit.</span><span>3. Ask the chat for the box or mount that fits them, and see it here.</span></div></div>
+       </div>
       </div>
     </div>
     <div id="partbar" class="only-job" role="toolbar" aria-label="Parts: pick one, then drag a box around it in the photo"></div>

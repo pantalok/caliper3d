@@ -601,7 +601,7 @@ body.asm #tools2d, body.asm #strip, body.asm #partbar, body.asm #hint, body.asm 
 #lay-sel dt { color: var(--muted); }
 #lay-sel dd { margin: 0; font-family: var(--mono); font-size: 11.5px; }
 #lay-sel .row button { flex: 1; }
-#lay-view { position: relative; flex: 1; min-width: 0; background: radial-gradient(120% 90% at 50% 20%, #232a34 0%, #171b22 60%, #0f1216 100%); }
+#lay-view { position: relative; flex: 1; min-width: 0; }
 #lay-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #lay-bar { left: 10px; bottom: 10px; }
 #lay-tip { position: absolute; z-index: 3; pointer-events: none; padding: 3px 8px; border-radius: 6px; background: rgba(20, 24, 30, .92); border: 1px solid var(--line); font-size: 12px; white-space: nowrap; }
@@ -623,3 +623,38 @@ body.asm #tools2d, body.asm #strip, body.asm #partbar, body.asm #hint, body.asm 
 #lay-fit.bad { color: #ffd9dd; background: #4a1218; border-color: var(--x); font-weight: 600; }
 #lay-fit[hidden], #lay-hint[hidden] { display: none; }
 #lay-hint { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 3; pointer-events: none; padding: 3px 10px; border-radius: 6px; font-size: 11.5px; color: var(--muted); background: rgba(20, 24, 30, .8); white-space: nowrap; }
+/* 3D layout: the stage and the flat slices beside it */
+#lay-view { display: grid; grid-template: 1fr / 1fr; gap: 1px; background: var(--line); }
+#lay-view.s1 { grid-template: 1fr / 1.15fr 1fr; }
+#lay-view.s3 { grid-template: 1fr 1fr / 1fr 1fr; }
+#lay-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 20%, #232a34 0%, #171b22 60%, #0f1216 100%); }
+#lay-cut { left: 10px; top: 44px; }
+#lay-cut [hidden] { display: none; }
+#lay-cut #cut-pos { width: 130px; }
+#lay-cut #cut-num { width: 62px; height: 24px; padding: 0 4px; font: 12px var(--mono); }
+#lay-cut #cut-at { font: 600 12px var(--mono); margin-left: 4px; }
+.slice { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #12161c; border: 1px solid transparent; }
+.slice.cur { border-color: var(--line); box-shadow: inset 0 2px 0 var(--accent); }
+.sl-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+#lay-view .slice:first-of-type .sl-head { padding-right: 96px; }
+.sl-head b { cursor: pointer; }
+.sl-head b:hover { text-decoration: underline; }
+.sl-head input { width: 62px; height: 22px; padding: 0 4px; font: 12px var(--mono); }
+.sl-read { font: 11.5px var(--mono); color: var(--text); white-space: pre; }
+.sl-read:not(:empty) + .sl-tip { display: none; }
+.slice svg { flex: 1; min-height: 0; width: 100%; display: block; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.slice svg * { vector-effect: non-scaling-stroke; }
+.slice svg .grid { fill: none; stroke: #232a34; stroke-width: 1; }
+.slice svg .grid.bold { stroke: #343d4a; }
+.slice svg line.x { stroke-width: 1.4; stroke-dasharray: 6 4; cursor: move; opacity: .9; }
+.slice svg .meas { pointer-events: none; }
+.slice svg .meas path { fill: none; stroke-width: 1.6; }
+.slice svg path.gap { stroke: var(--live); }
+.slice svg path.wall { stroke: var(--accent); }
+.slice svg text { font-family: var(--mono); pointer-events: none; }
+.slice svg text.gap { fill: var(--live); stroke: #12161c; stroke-width: 3; }
+.slice svg text.wall { fill: var(--accent); stroke: #12161c; stroke-width: 3; }
+.slice svg text.none { fill: var(--muted); font-family: inherit; }
+.sl-foot { flex: none; height: 18px; line-height: 18px; padding: 0 10px 4px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.lay #app { grid-template-columns: 264px minmax(0, 1fr) 0; }
+body.lay #right { display: none; }

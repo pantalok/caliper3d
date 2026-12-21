@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { buildTopology } from './analysis.js';
 import { poseMatrix, poseFrom, makeBody, collide, gaps } from './fit.js';
+import { initCut, applyCut, resetCut, forget as forgetCut, cutHides, cut } from './cut.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -38,8 +39,9 @@ const mm = (v) => String(Math.round(v * 10) / 10);
 // ------------------------------------------------------------------ scene
 function setup() {
   if (gl) return;
-  const canvas = $('#lay-gl'), view = $('#lay-view');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  const canvas = $('#lay-gl'), view = $('#lay-stage');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, stencil: true }); // stencil: for the filled faces of a cut
+  renderer.localClippingEnabled = true;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 20000);
@@ -125,7 +127,7 @@ function dragTo(e) {
 }
 function resize() {
   if (!gl) return;
-  const view = $('#lay-view'), W = view.clientWidth, H = view.clientHeight;
+  const view = $('#lay-stage'), W = view.clientWidth, H = view.clientHeight;
   if (!W || !H) return;
   gl.W = W; gl.H = H;
   gl.renderer.setSize(W, H, false);
@@ -154,15 +156,15 @@ function aim(x, y) {
 /** The part under the pointer and the point on it: { id, point }, or null. */
 function hitAt(x, y) {
   aim(x, y);
-  ray.firstHitOnly = true;
-  const hit = ray.intersectObjects([...things.values()].filter((t) => t.group.visible).map((t) => t.mesh), false)[0];
+  ray.firstHitOnly = !cut.on; // with the view cut open, the first thing hit may be in the part that was cut away
+  const hit = ray.intersectObjects([...things.values()].filter((t) => t.group.visible).map((t) => t.mesh), false).find((h) => !cutHides(h.point));
   return hit ? { id: hit.object.userData.id, point: hit.point } : null;
 }
 function hint(text, e) {
   const el = $('#lay-tip');
   el.hidden = !text;
   if (!text) return;
-  const r = $('#lay-view').getBoundingClientRect();
+  const r = $('#lay-stage').getBoundingClientRect();
   el.textContent = text;
   el.style.left = `${e.clientX - r.left + 14}px`;
   el.style.top = `${e.clientY - r.top + 14}px`;
@@ -194,13 +196,14 @@ function floor() {
   gl.grid = g;
 }
 const VIEWS = { iso: [1, -1.3, 0.9], top: [0, -0.001, 1], front: [0, -1, 0], right: [1, 0, 0] };
+/** Bring everything into view from a named side, or (name 'same') from where the view is looking now. */
 function look(name = 'iso') {
   if (!gl) return;
   let box = allBox();
   if (box.isEmpty()) box = new THREE.Box3(new THREE.Vector3(-40, -40, 0), new THREE.Vector3(40, 40, 30));
   const s = box.getBoundingSphere(new THREE.Sphere()), { camera, controls } = gl;
   const fov = (camera.fov * Math.PI) / 180, fit = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * camera.aspect));
-  const dir = new THREE.Vector3(...VIEWS[name]).normalize(), p = new THREE.Vector3();
+  const dir = name === 'same' ? camera.position.clone().sub(controls.target).normalize() : new THREE.Vector3(...VIEWS[name]).normalize(), p = new THREE.Vector3();
   let dist = (Math.max(s.radius, 5) / Math.sin(fit / 2)) * 1.08;
   controls.target.copy(s.center);
   // the ball around everything is a loose fit for flat layouts: step in until the corners fill most of the view
@@ -268,6 +271,7 @@ function toSTL(positions, index) {
 function drop(id) {
   const t = things.get(id);
   if (!t) return;
+  forgetCut(id);
   gl?.scene.remove(t.group);
   t.geometry.disposeBoundsTree?.();
   t.geometry.dispose();
@@ -331,6 +335,7 @@ function apply() {
     if (t.edges) { t.edges.material.color.set(hit ? 0xff4d5e : on ? 0xffb224 : 0x0b0d11); t.edges.material.opacity = on || hit ? 1 : it.ghost ? 0.45 : 0.7; }
   }
   floor();
+  applyCut();
   draw();
 }
 
@@ -693,7 +698,10 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 // --------------------------------------------------------------------- api
-export function init(h) { host = h; }
+export function init(h) {
+  host = h;
+  initCut({ gl: () => gl, things, allBox: () => allBox(), refresh: () => apply(), refit: () => { resize(); look('same'); } });
+}
 /** The job was closed or another one opened: forget every part. */
 export function reset() {
   for (const id of [...things.keys()]) drop(id);
@@ -701,6 +709,7 @@ export function reset() {
   found = [];
   broken.clear();
   undo = []; redo = []; clashes = []; room = null; active = false;
+  resetCut();
   last = host?.job() ? JSON.stringify(items()) : '[]';
 }
 /** Called whenever the layout comes into view. */

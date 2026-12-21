@@ -132,7 +132,7 @@ export async function open(folder) {
 async function close() {
   await flush();
   job = null;
-  document.body.classList.remove('has-job', 'asm');
+  document.body.classList.remove('has-job', 'asm', 'lay');
   for (const id of ['#asm', '#notes', '#chat', '#lay']) $(id).hidden = true;
   view = 'photos';
   resetAssist();
@@ -557,6 +557,7 @@ function setView(v) {
   const was = view;
   view = v;
   document.body.classList.toggle('asm', v !== 'photos'); // everything of the photo editor is hidden off the Photos view
+  document.body.classList.toggle('lay', v === 'layout'); // the 3D layout also takes the room of the right-hand panel, which has nothing to show for it
   for (const b of document.querySelectorAll('#job-view button')) { b.classList.toggle('on', b.dataset.v === v); b.classList.toggle('out', b.dataset.v in floats); }
   $('#job-all').textContent = Object.keys(floats).length ? 'Collapse back into tabs' : '⧉ Show all at once';
   for (const [k, sel] of Object.entries(PANELS)) { $(sel).hidden = !shown(k); applyFloat(k); }
