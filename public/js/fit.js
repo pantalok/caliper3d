@@ -137,19 +137,21 @@ export function clearance(A, mA, B, mB, exactUpTo = 20000) {
   const aToB = mB.clone().invert().multiply(mA);
   if (triCount(A) + triCount(B) <= exactUpTo) {
     const t = {}, r = B.bvh.closestPointToGeometry(A.geometry, aToB, t);
-    return r ? { gap: r.distance, at: t.point.clone().applyMatrix4(mB).toArray() } : { gap: Infinity, at: null };
+    const t2 = {};
+    if (r) B.bvh.closestPointToGeometry(A.geometry, aToB, t, t2);
+    return r ? { gap: r.distance, at: t.point.clone().applyMatrix4(mB).toArray(), from: t2.point ? t2.point.clone().applyMatrix4(mA).toArray() : null } : { gap: Infinity, at: null, from: null };
   }
-  let gap = Infinity, at = null;
+  let gap = Infinity, at = null, from = null;
   const p = new THREE.Vector3(), hit = {};
-  const scan = (from, to, m, back) => {
-    for (const c of cornersOf(from)) {
+  const scan = (src, to, m, back) => {
+    for (const c of cornersOf(src)) {
       const r = to.bvh.closestPointToPoint(p.copy(c).applyMatrix4(m), hit, 0, gap);
-      if (r && r.distance < gap) { gap = r.distance; at = r.point.clone().applyMatrix4(back).toArray(); }
+      if (r && r.distance < gap) { gap = r.distance; at = r.point.clone().applyMatrix4(back).toArray(); from = p.clone().applyMatrix4(back).toArray(); }
     }
   };
   scan(A, B, aToB, mB);
   scan(B, A, aToB.clone().invert(), mA);
-  return { gap, at, approx: true };
+  return { gap, at, from, approx: true }; // at and from: the two ends of the shortest line between the parts
 }
 
 /**
@@ -177,7 +179,7 @@ function probesOf(body) {
 function ahead(A, mA, B, mB, world) {
   const aToB = mB.clone().invert().multiply(mA), dA = world.clone().transformDirection(mA.clone().invert()), dB = world.clone().transformDirection(mB.clone().invert());
   const { pts, nrm, count, step } = probesOf(A);
-  let min = null;
+  let min = null, where = null;
   ray.direction.copy(dB);
   for (let i = 0; i < count; i += step) {
     // only from faces that look this way: a ray from the far side of A would start inside A
@@ -186,9 +188,9 @@ function ahead(A, mA, B, mB, world) {
     ray.origin.set(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]).applyMatrix4(aToB).addScaledVector(dB, -BACK);
     // only walls met from their outside count: grazing along a face the part rests on is not something in the way
     const h = B.bvh.raycastFirst(ray, THREE.FrontSide);
-    if (h && (min === null || h.distance - BACK < min)) min = Math.max(0, h.distance - BACK);
+    if (h && (min === null || h.distance - BACK < min)) { min = Math.max(0, h.distance - BACK); where = ray.origin.clone().addScaledVector(dB, BACK); }
   }
-  return min;
+  return min === null ? null : { d: min, from: where.applyMatrix4(mB) };
 }
 /**
  * Room around part A before it meets part B, going straight along each layout axis:
@@ -196,15 +198,24 @@ function ahead(A, mA, B, mB, world) {
  * For a board in a box this is the gap to each wall, to the floor and to the lid.
  * Measured from the corners and edges of both parts, so a post under the middle of a flat face counts too.
  */
-export function gaps(A, mA, B, mB) {
+export function gaps(A, mA, B, mB, lines = false) {
   const out = {};
   for (let axis = 0; axis < 3; axis++) for (const s of [-1, 1]) {
     const world = new THREE.Vector3().setComponent(axis, s);
     const a = ahead(A, mA, B, mB, world), b = ahead(B, mB, A, mA, world.clone().negate());
-    out[(s < 0 ? '-' : '+') + 'xyz'[axis]] = a === null ? b : b === null ? a : Math.min(a, b);
+    const best = !a ? b : !b ? a : a.d <= b.d ? a : b, key = (s < 0 ? '-' : '+') + 'xyz'[axis];
+    if (!best) out[key] = null;
+    else if (!lines) out[key] = best.d;
+    else {
+      // the line this room was measured along, from the surface of A to the surface of B
+      const p = best.from, q = p.clone().addScaledVector(world, best === a ? best.d : -best.d);
+      out[key] = { d: best.d, a: (best === a ? p : q).toArray(), b: (best === a ? q : p).toArray() };
+    }
   }
   return out;
 }
+/** The same as gaps(), with where each one was measured: { d, a: point on A, b: point on B } per direction, or null. */
+export const gapLines = (A, mA, B, mB) => gaps(A, mA, B, mB, true);
 
 /** Which two layout axes a cut shows, by the axis it is made across: across Z shows X and Y, and so on. */
 export const SLICE_AXES = [[1, 2], [0, 2], [0, 1]];

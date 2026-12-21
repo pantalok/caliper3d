@@ -682,3 +682,25 @@ body.lay #right { display: none; }
 #lay-cut .group-label { display: inline !important; text-transform: none; letter-spacing: 0; margin: 0 2px 0 4px; }
 #lay-cut .grp { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; margin-right: 6px; }
 #lay-hint { bottom: auto; top: 10px; left: auto; right: 100px; transform: none; }
+/* 3D layout: sizes and gaps */
+#lay-labels { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+#lay-labels span { position: absolute; left: 0; top: 0; padding: 0 4px; border-radius: 4px; font: 600 11px var(--mono); background: rgba(15, 18, 22, .82); white-space: nowrap; }
+#lay-labels span.gap { color: var(--live); border: 1px solid rgba(76, 201, 240, .5); }
+#lay-meas { position: absolute; right: 10px; top: 44px; z-index: 3; width: 270px; max-height: calc(100% - 120px); overflow: auto; padding: 8px 10px; border-radius: 9px; background: rgba(20, 24, 30, .94); border: 1px solid var(--line); font-size: 12px; user-select: text; -webkit-user-select: text; }
+#lay-meas[hidden] { display: none; }
+#lay-meas .mh { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+#lay-meas table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+#lay-meas th { text-align: right; font: 600 11px var(--mono); padding: 2px 4px; }
+#lay-meas th:first-child { text-align: left; color: var(--muted); font-family: inherit; font-weight: 400; }
+#lay-meas td { text-align: right; font: 11.5px var(--mono); padding: 3px 4px; border-top: 1px solid var(--line); }
+#lay-meas td:first-child { text-align: left; font-family: inherit; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lay-meas tr[data-id] { cursor: pointer; }
+#lay-meas tr.sel td { color: var(--accent); }
+#lay-meas i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+#lay-meas .gh { margin: 4px 0; font-weight: 600; }
+#lay-meas .gh .muted { font-weight: 400; }
+#lay-meas .pt { margin-top: 7px; }
+#lay-meas .pv { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+#lay-meas .pv span { padding: 1px 6px; border-radius: 5px; background: var(--panel-2); font: 11px var(--mono); color: var(--live); }
+#lay-meas .pv em { font-style: normal; color: var(--muted); margin-right: 5px; }
+#lay-meas .pv.bad { color: var(--x); font-weight: 600; }

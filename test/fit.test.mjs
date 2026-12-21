@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildTopology } from '../public/js/analysis.js';
-import { makeBody, poseMatrix, poseFrom, collide, clearance, gaps, slice, outlines, cutArea } from '../public/js/fit.js';
+import { makeBody, poseMatrix, poseFrom, collide, clearance, gaps, gapLines, slice, outlines, cutArea } from '../public/js/fit.js';
 import { plateWithHole } from '../scripts/make-sample.mjs';
 import { block, tray } from './shapes.mjs';
 
@@ -117,6 +117,10 @@ for (const [name, m] of [['stacked', at(0, 0, 10)], ['side by side', at(10, 0, 0
   assert.equal(g['+z'], null, 'open above');
   near(clearance(board, m, box, I).gap, 2, 1e-5, 'board in box: smallest gap');
 
+  const gl = gapLines(board, m, box, I)['+x']; // where the room to the right was measured: from the board's edge to the wall
+  near(gl.d, 3, 1e-5, 'gap line: length'); near(gl.a[0], 55, 1e-4, 'gap line: starts on the board'); near(gl.b[0], 58, 1e-4, 'gap line: ends on the wall');
+  const cl = clearance(board, m, box, I);
+  near(Math.hypot(cl.at[0] - cl.from[0], cl.at[1] - cl.from[1], cl.at[2] - cl.from[2]), 2, 1e-4, 'smallest gap: its two ends are that far apart');
   const rest = at(4, 5, 2); // resting on the floor
   assert.equal(collide(board, rest, box, I).hit, false, 'board on the floor: no collision');
   near(gaps(board, rest, box, I)['-z'], 0, 1e-5, 'board on the floor: no room below');

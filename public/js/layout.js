@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { buildTopology } from './analysis.js';
-import { poseMatrix, poseFrom, makeBody, collide, gaps } from './fit.js';
+import { poseMatrix, poseFrom, makeBody, collide, gaps, gapLines, clearance } from './fit.js';
 import { initCut, applyCut, resetCut, forget as forgetCut, cutHides, cut } from './cut.js';
 
 const $ = (s) => document.querySelector(s);
@@ -146,6 +146,7 @@ function draw() {
     key.position.copy(camera.position).addScaledVector(r, -0.35 * d).addScaledVector(u, 0.45 * d);
     key.target.position.copy(controls.target);
     gl.renderer.render(gl.scene, camera);
+    placeLabels();
   });
 }
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -499,6 +500,8 @@ function checkFit() {
     ball.renderOrder = 6;
     gl.marks.add(ball);
   }
+  measurePairs();
+  drawMeasures();
   apply();
   list();
   live();
@@ -670,6 +673,11 @@ $('#lay-side').addEventListener('change', (e) => {
   else if (el.dataset.corner) setCorner(+el.dataset.corner, parseFloat(el.value));
 });
 $('#lay-add').addEventListener('click', () => $('#lay-file').click());
+$('#lay-meas').addEventListener('click', async (e) => {
+  if (e.target.id === 'lay-meas-copy') { try { await navigator.clipboard.writeText(measureText()); host.toast('Measurements copied.', true); } catch { host.toast('Could not copy.'); } return; }
+  const tr = e.target.closest('tr[data-id]');
+  if (tr) select(tr.dataset.id);
+});
 $('#lay-chat').addEventListener('click', () => host.chat());
 $('#lay-file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
 $('#lay-all').addEventListener('click', () => { solo = null; for (const it of items()) { it.hidden = false; it.ghost = false; } commit(); apply(); list(); });
@@ -679,6 +687,7 @@ $('#lay-bar').addEventListener('click', (e) => {
   else if (b?.id === 'lay-undo') stepBack();
   else if (b?.id === 'lay-redo') stepOn();
   else if (b?.id === 'lay-snap') { snapOn = !snapOn; b.classList.toggle('on', snapOn); }
+  else if (b?.id === 'lay-sizes' || b?.id === 'lay-gaps') { const k = b.id.slice(4); show[k] = !show[k]; b.classList.toggle('on', show[k]); queueFit(true); }
 });
 // files dropped on the layout are added to it (anywhere else on the page they open on their own, as before)
 const lay = $('#lay');
@@ -721,6 +730,112 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   e.stopImmediatePropagation();
 }, true);
+
+// ------------------------------------------------------------ measurements
+// Sizes: the box each part takes up, with its three lengths. Gaps: the room between every two parts, straight along
+// each axis, drawn where it was measured. Both also as a table that can be copied.
+const show = { sizes: false, gaps: false };
+let pairs = [], labels = [], labelsFor = '';
+const AXC = ['#ff6b6b', '#51cf66', '#5c9dff'];
+/** Room between every two parts in view (only those involving the picked part, when one is picked). */
+function measurePairs() {
+  pairs = [];
+  if (!show.gaps || drag) return; // while a part is being dragged only overlaps are checked: the gaps come back when it is let go
+  const vis = [...things.values()].filter((t) => t.group.visible);
+  for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
+    const a = vis[i], b = vis[j], hit = clashes.find((c) => (c.a === a.item.id && c.b === b.item.id) || (c.a === b.item.id && c.b === a.item.id));
+    if (hit) { pairs.push({ a, b, overlap: hit.depth }); continue; }
+    const mA = poseMatrix(a.item), mB = poseMatrix(b.item);
+    pairs.push({ a, b, min: clearance(a.body, mA, b.body, mB), dirs: gapLines(a.body, mA, b.body, mB) });
+  }
+}
+function drawMeasures() {
+  if (!gl) return;
+  if (!gl.dims) { gl.dims = new THREE.Group(); gl.scene.add(gl.dims); }
+  for (const o of [...gl.dims.children]) { gl.dims.remove(o); o.geometry.dispose(); o.material.dispose(); }
+  labels = [];
+  const seg = (pts, color, opacity = 0.9) => {
+    const l = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3)), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity }));
+    l.renderOrder = 8;
+    gl.dims.add(l);
+  };
+  if (show.sizes) for (const t of things.values()) {
+    if (!t.group.visible) continue;
+    const b = boxOf(t), lo = b.min, hi = b.max, c = (x, y, z) => [x ? hi.x : lo.x, y ? hi.y : lo.y, z ? hi.z : lo.z], pts = [];
+    for (const [p, q] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) pts.push(...c(p & 1, p & 2, p & 4), ...c(q & 1, q & 2, q & 4));
+    seg(pts, t.item.color, 0.55);
+    // one length per direction, on the three edges that meet at the front right bottom corner
+    labels.push({ at: new THREE.Vector3((lo.x + hi.x) / 2, lo.y, lo.z), text: mm(hi.x - lo.x), color: AXC[0], cls: 'size' },
+      { at: new THREE.Vector3(hi.x, (lo.y + hi.y) / 2, lo.z), text: mm(hi.y - lo.y), color: AXC[1], cls: 'size' },
+      { at: new THREE.Vector3(hi.x, lo.y, (lo.z + hi.z) / 2), text: mm(hi.z - lo.z), color: AXC[2], cls: 'size' });
+  }
+  if (show.gaps) {
+    const pts = [];
+    for (const p of pairs) {
+      if (selected && p.a.item.id !== selected && p.b.item.id !== selected) continue;
+      if (p.overlap) continue;
+      let drawn = false;
+      for (const g of Object.values(p.dirs)) {
+        if (!g || g.d < 0.005) continue;
+        pts.push(...g.a, ...g.b);
+        labels.push({ at: new THREE.Vector3((g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2, (g.a[2] + g.b[2]) / 2), text: mm(g.d), cls: 'gap', title: `${p.a.item.name} to ${p.b.item.name}` });
+        drawn = true;
+      }
+      // parts that do not face each other squarely along any axis still have a shortest distance
+      if (!drawn && p.min.from && p.min.gap > 0.005 && Number.isFinite(p.min.gap)) {
+        pts.push(...p.min.from, ...p.min.at);
+        labels.push({ at: new THREE.Vector3((p.min.from[0] + p.min.at[0]) / 2, (p.min.from[1] + p.min.at[1]) / 2, (p.min.from[2] + p.min.at[2]) / 2), text: mm(p.min.gap), cls: 'gap', title: `${p.a.item.name} to ${p.b.item.name}` });
+      }
+    }
+    if (pts.length) seg(pts, 0x4cc9f0, 1);
+  }
+  labelsFor = '';
+  table();
+}
+/** Put the number labels where their points are on screen now. Called after every redraw. */
+function placeLabels() {
+  const el = $('#lay-labels'), key = labels.map((l) => `${l.cls}${l.text}`).join('|');
+  if (key !== labelsFor) {
+    el.innerHTML = labels.map((l) => `<span class="${l.cls}"${l.color ? ` style="color:${l.color}"` : ''}${l.title ? ` title="${esc(l.title)}"` : ''}>${l.text}</span>`).join('');
+    labelsFor = key;
+  }
+  const p = new THREE.Vector3();
+  [...el.children].forEach((s, i) => {
+    p.copy(labels[i].at).project(gl.camera);
+    const off = p.z > 1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05;
+    s.style.display = off ? 'none' : '';
+    if (!off) s.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * gl.W}px, ${((1 - p.y) / 2) * gl.H}px)`;
+  });
+}
+const SIDE_WORD = { '-x': '−X', '+x': '+X', '-y': '−Y', '+y': '+Y', '-z': 'below', '+z': 'above' };
+function measureText() {
+  const L = ['Sizes (mm), as placed: X × Y × Z'];
+  for (const t of things.values()) { const s = boxOf(t).getSize(new THREE.Vector3()); L.push(`  ${t.item.name}: ${mm(s.x)} × ${mm(s.y)} × ${mm(s.z)}`); }
+  if (pairs.length) L.push('', 'Gaps (mm)');
+  for (const p of pairs) {
+    if (p.overlap) { L.push(`  ${p.a.item.name} and ${p.b.item.name}: OVERLAP ${mm(p.overlap)}`); continue; }
+    const d = Object.entries(p.dirs).filter(([, g]) => g).map(([k, g]) => `${SIDE_WORD[k]} ${g.d < 0.005 ? 'touching' : mm(g.d)}`);
+    L.push(`  ${p.a.item.name} to ${p.b.item.name}: ${d.length ? d.join(', ') : `nearest ${Number.isFinite(p.min.gap) ? mm(p.min.gap) : '?'}`}`);
+  }
+  return L.join('\n');
+}
+function table() {
+  const el = $('#lay-meas'), on = show.sizes || show.gaps;
+  el.hidden = !on || !things.size;
+  if (el.hidden) return;
+  let h = '<div class="mh"><b>Measurements</b><span class="muted">mm</span><span class="spacer"></span><button class="mini" id="lay-meas-copy" title="Copy all of this as text">Copy</button></div>';
+  if (show.sizes) h += `<table><tr><th>Part</th><th style="color:${AXC[0]}">X</th><th style="color:${AXC[1]}">Y</th><th style="color:${AXC[2]}">Z</th></tr>${[...things.values()].filter((t) => t.group.visible).map((t) => { const s = boxOf(t).getSize(new THREE.Vector3()); return `<tr data-id="${t.item.id}" class="${t.item.id === selected ? 'sel' : ''}"><td><i style="background:${esc(t.item.color)}"></i>${esc(t.item.name)}</td><td>${mm(s.x)}</td><td>${mm(s.y)}</td><td>${mm(s.z)}</td></tr>`; }).join('')}</table>`;
+  if (show.gaps) {
+    const rows = pairs.filter((p) => !selected || p.a.item.id === selected || p.b.item.id === selected).map((p) => {
+      const title = `<div class="pt"><i style="background:${esc(p.a.item.color)}"></i>${esc(p.a.item.name)} <span class="muted">to</span> <i style="background:${esc(p.b.item.color)}"></i>${esc(p.b.item.name)}</div>`;
+      if (p.overlap) return `${title}<div class="pv bad">overlap ${mm(p.overlap)}</div>`;
+      const d = Object.entries(p.dirs).filter(([, g]) => g);
+      return `${title}<div class="pv">${d.length ? d.map(([k, g]) => `<span><em>${SIDE_WORD[k]}</em>${g.d < 0.005 ? 'touching' : mm(g.d)}</span>`).join('') : `<span><em>nearest</em>${Number.isFinite(p.min.gap) ? mm(p.min.gap) : '?'}</span>`}</div>`;
+    });
+    h += `<div class="gh">Gaps${selected ? ` around ${esc(nameOf(selected))}` : ' between parts'}<span class="muted"> · from the first part towards…</span></div>${rows.join('') || '<div class="muted">Add a second part to see gaps.</div>'}`;
+  }
+  el.innerHTML = h;
+}
 
 // ------------------------------------------------------------ for the chat
 // What the chat is told about the layout: a written description with every part's place and the fit as it is now,
