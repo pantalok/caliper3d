@@ -5,6 +5,24 @@ for designing a box, mount or add-on around them, for example with an AI assista
 
 Everything runs in your browser. Files are never uploaded.
 
+## Demo: from photos to a printable part
+
+**[Watch the 2-minute demo video](docs/demo.mp4)** (no sound). It follows the sample job in
+`samples/dustcollector`: a connector between a miter saw's dust port and a dust-collector hose.
+The chat answer in the video is a scripted example, not a live conversation.
+
+| | |
+|---|---|
+| **1. Notes.** Start a job on a folder of photos and write what you want made, in your own words. | ![Notes](docs/demo/1-notes.jpg) |
+| **2. Photos.** Box each real part, name it, then drag across what you measured and type the size on the photo. | ![Sizes on a photo](docs/demo/2-photo-sizes.jpg) |
+| **3. Other views.** On another photo pick the part you already named and reuse its sizes with a click. | ![Reusing parts and sizes](docs/demo/3-reuse.jpg) |
+| **4. Tidy up.** Crop to what matters; turn and undo are next to it. | ![Crop](docs/demo/4-crop.jpg) |
+| **5. Assembly.** Add the piece to make and show how it meets each part: over, inside or end to end. The cross-section sketch is your check. | ![Assembly](docs/demo/5-assembly.jpg) |
+| **6. Chat.** Ask for the part. You choose what the chat may do: read only, edit notes, build CAD files, search the web. | ![Chat](docs/demo/6-chat.jpg) |
+| **7. STL.** Open the STL it built in the 3D view, check the sizes, then slice and print it. | ![STL in the 3D view](docs/demo/7-stl.jpg) |
+
+The details are under [Job: a folder of photos to a package for an AI](#job-a-folder-of-photos-to-a-package-for-an-ai-local-server-only).
+
 ## Use it
 
 **Online:** https://pantalok.github.io/caliper3d/ (open a file with Choose file, drag and drop, or paste a picture).
