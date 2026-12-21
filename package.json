@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "sample": "node scripts/make-sample.mjs",
-    "test": "node test/analysis.test.mjs",
+    "test": "node test/analysis.test.mjs && node test/fit.test.mjs",
     "build": "node scripts/build-site.mjs",
     "cad-engine": "node scripts/get-openscad.mjs"
   },
