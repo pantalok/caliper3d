@@ -51,14 +51,23 @@
     </div>
 
     <div class="group only-2d" id="tools2d" role="toolbar" aria-label="Picture tools">
-      <span class="group-label">Calibrate</span>
-      <button data-tool2="scale" title="Flat, straight-on picture: draw along something whose real size you know, then type its length (K)">Known length<kbd>K</kbd></button>
-      <button data-tool2="rect" title="Picture taken at an angle: click the 4 corners of a real rectangle and type its width x height. Perspective is corrected (R)">Angled photo<kbd>R</kbd></button>
+      <button id="undo2d" title="Undo the last change: a mark, a crop, a turn (⌘Z / Ctrl+Z)" disabled>↶ Undo</button>
+      <button id="redo2d" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>↷ Redo</button>
+      <span class="group-label gap">Picture</span>
+      <button data-tool2="crop" title="Cut the picture down to what matters: drag a box (C)">Crop<kbd>C</kbd></button>
+      <button id="uncrop" title="Remove the crop: back to the whole picture. Everything drawn stays in place" disabled>Uncrop</button>
+      <button id="rot-l" title="Turn a quarter anticlockwise" aria-label="Turn anticlockwise">⟲</button>
+      <button id="rot-r" title="Turn a quarter clockwise" aria-label="Turn clockwise">⟳</button>
+      <span class="group-label gap no-job">Calibrate</span>
+      <button class="no-job" data-tool2="scale" title="Flat, straight-on picture: draw along something whose real size you know, then type its length (K)">Known length<kbd>K</kbd></button>
+      <button class="no-job" data-tool2="rect" title="Picture taken at an angle: click the 4 corners of a real rectangle and type its width x height. Perspective is corrected (R)">Angled photo<kbd>R</kbd></button>
       <span class="group-label gap">Measure</span>
-      <button data-tool2="line" title="Distance between two points, measured from the calibrated picture (L). Shift keeps it straight">Line<kbd>L</kbd></button>
-      <button data-tool2="dim" title="Pick two points and type the size yourself. Needs no calibration (D)">Write size<kbd>D</kbd></button>
-      <button data-tool2="angle" title="Angle from three points (A)">Angle<kbd>A</kbd></button>
+      <button class="no-job" data-tool2="line" title="Distance between two points, measured from the calibrated picture (L). Shift keeps it straight">Line<kbd>L</kbd></button>
+      <button data-tool2="dim" title="Drag across the thing you measured, then type the size and what it is, e.g. 58.4 mm outer diameter (D)">Size<kbd>D</kbd></button>
+      <button class="no-job" data-tool2="angle" title="Angle from three points (A)">Angle<kbd>A</kbd></button>
       <span class="group-label gap">Mark up</span>
+      <button data-tool2="arrow" title="Point at something: drag from where the words should sit to the thing, then type what it is (W)">Arrow<kbd>W</kbd></button>
+      <button data-tool2="box" title="Drag a box around an area, then type what it is (B)">Box<kbd>B</kbd></button>
       <button data-tool2="pen" title="Freehand scribble (P)">Scribble<kbd>P</kbd></button>
       <button data-tool2="text" title="Type a note or dimension onto the picture (T)">Note<kbd>T</kbd></button>
       <button id="fit2d" title="Fit picture to the window (Z)">Fit</button>
@@ -68,18 +77,28 @@
   </header>
 
   <aside id="left">
-    <section>
+    <section id="job" class="only-job">
+      <h2><span id="job-title">Job</span><span class="h-actions"><span id="job-saved" class="muted"></span><button id="job-close" title="Leave the job and go back to the file list. The job is saved in its folder">Files</button></span></h2>
+      <textarea id="job-goal" rows="3"  placeholder="What do you want made? Use the part names, e.g. A connector that slides over SAW PORT and plugs into HOSE CUFF. PLA, 0.4 mm nozzle." aria-label="What do you want made"></textarea>
+      <h2>Parts in the photos</h2>
+      <ul id="parts"></ul>
+      <p id="parts-empty" class="muted">Nothing yet. Parts appear here as you box and name them on the photos.</p>
+      <div id="job-todo"></div>
+      <button id="job-build" class="primary wide" title="Writes a zip into the photo folder: the brief, the job data and the cropped, marked-up photos">Build package for the AI…</button>
+    </section>
+    <section class="no-job">
       <h2>Open</h2>
       <div class="row">
         <button id="open-btn" class="primary">Choose file…</button>
         <button id="sample-btn" title="Open a small example part: a 60 x 40 x 10 mm plate with a 12 mm hole">Sample</button>
-        <input id="file-input" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep,.png,.jpg,.jpeg,.webp,.gif,.bmp" hidden>
+        <input id="file-input" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep,.png,.jpg,.jpeg,.webp,.gif,.bmp,.heic,.heif" hidden>
       </div>
       <form id="path-form" class="row">
         <input id="path-input" type="text" spellcheck="false" autocomplete="off" placeholder="Paste a file or folder path" aria-label="File or folder path">
         <button type="submit" title="Go">Go</button>
       </form>
       <p id="static-note" class="muted">Files open in your browser and are never uploaded. Use Choose file, drop a file on the view, or paste a picture.</p>
+      <button id="job-start" class="wide" hidden title="Work through all the photos in this folder as one job: tag them to parts, add sizes, and build a package for an AI to design from"></button>
       <div id="crumbs"></div>
       <ul id="files" aria-label="Files"></ul>
     </section>
@@ -131,7 +150,16 @@
         <span>or paste a screenshot, or pick a picture from the list on the left</span>
       </div>
     </div>
-    <div id="img-ask" hidden><input type="text" spellcheck="false" autocomplete="off" aria-label="Value"><span>Enter ↵</span></div>
+    <div id="strip" class="only-job" aria-label="Photos in this job"></div>
+    <div id="partbar" class="only-job" role="toolbar" aria-label="Parts: pick one, then drag a box around it in the photo"></div>
+    <button id="crop-note" class="only-2d" hidden title="Remove the crop and show the whole picture again. Everything drawn stays in place">Cropped · show whole picture</button>
+    <div id="tag-pick" hidden>
+      <div class="sub" id="tag-title">Which part is in the box?</div>
+      <div id="tag-parts"></div>
+      <input type="text" id="tag-new" spellcheck="false" autocomplete="off" placeholder="New part: type its name, Enter" aria-label="New part name">
+      <div id="tag-more" class="row" hidden><button id="tag-rename" class="mini" title="Correct the spelling of this part's name on every photo">Rename…</button><span class="spacer"></span><button id="tag-remove" class="mini" title="Remove this box from this photo">Remove box</button></div>
+    </div>
+    <div id="img-ask" hidden><input type="text" spellcheck="false" autocomplete="off" aria-label="Value"><span>Enter ↵</span><div class="choices" hidden></div></div>
     <div id="busy" hidden><span class="spinner"></span><span id="busy-text">Loading…</span></div>
     <div id="toast" hidden></div>
   </main>
@@ -190,7 +218,12 @@
       </div>
     </section>
 
-    <section class="only-2d">
+    <section class="only-job" id="photo-sec">
+      <h2>This photo <span id="ph-name" class="muted"></span></h2>
+            <div class="row"><input id="ph-caption" type="text" placeholder="What should the AI notice here?" aria-label="Caption"></div>
+      <label class="check"><input type="checkbox" id="ph-skip"> Leave this photo out of the package</label>
+    </section>
+    <section class="only-2d no-job">
       <h2>Calibration <span class="h-actions"><button id="cal-reset" title="Forget the scale and perspective">Reset</button></span></h2>
       <p id="cal-status" class="muted"></p>
       <div class="row">
@@ -202,7 +235,7 @@
         </label>
       </div>
     </section>
-    <section class="grow only-2d">
+    <section class="grow only-2d no-job">
       <h2>On the picture
         <span class="h-actions">
           <button id="img-export" title="Save the marked-up picture: the picture with everything drawn on it">Save PNG</button>
@@ -213,7 +246,7 @@
       <ul id="ilist" class="mlist"></ul>
       <p id="ilist-empty" class="muted">Double-click any line to type what it really measures: it becomes a known length and every other line updates.</p>
     </section>
-    <section class="only-2d">
+    <section class="only-2d no-job">
       <h2>Hand-off to AI</h2>
       <textarea id="img-notes" rows="3" placeholder="Requirements and notes, e.g. this is the top view; box needs 2 mm clearance and a slot for the cable" aria-label="Requirements and notes"></textarea>
       <button id="img-brief" class="primary wide" title="All dimensions, names and notes as text you can paste to an AI">Brief for AI…</button>
@@ -230,7 +263,7 @@
   </footer>
 </div>
 <dialog id="brief" aria-label="Brief for AI">
-  <header><strong>Brief for AI</strong><span class="muted">Paste this into the chat and attach the saved picture(s). You can edit it here first.</span></header>
+  <header><strong>Brief for AI</strong><span class="muted" id="brief-note">Paste this into the chat and attach the saved picture(s). You can edit it here first.</span></header>
   <textarea id="brief-text" spellcheck="false" aria-label="Brief text"></textarea>
   <footer>
     <span id="brief-msg" class="muted"></span><span class="spacer"></span>
@@ -247,7 +280,7 @@
     <button id="help-close" title="Close (Esc)" aria-label="Close help">×</button>
   </header>
   <nav id="help-nav">
-    <a href="#" data-go="h-ai">Box brief: start here</a><a href="#" data-go="h-open">Open</a><a href="#" data-go="h-3d">3D view</a><a href="#" data-go="h-measure">3D measure</a><a href="#" data-go="h-align">Straight distances</a><a href="#" data-go="h-display">Grid &amp; display</a><a href="#" data-go="h-2d">2D picture</a><a href="#" data-go="h-keys">All keys</a>
+    <a href="#" data-go="h-ai">Box brief: start here</a><a href="#" data-go="h-open">Open</a><a href="#" data-go="h-3d">3D view</a><a href="#" data-go="h-measure">3D measure</a><a href="#" data-go="h-align">Straight distances</a><a href="#" data-go="h-display">Grid &amp; display</a><a href="#" data-go="h-2d">2D picture</a><a href="#" data-go="h-job">Job</a><a href="#" data-go="h-keys">All keys</a>
   </nav>
   <div id="help-body">
     <p id="help-none" class="muted" hidden>Nothing matches that search.</p>
@@ -335,7 +368,7 @@
       <p><b>Extra sizes</b>: for anything the steps miss (height of the tallest part, how far a connector sticks out), take one measurement with Distance or Face to face and name it. Named measurements go into the brief.</p>
       <ul>
         <li><b>Names</b>: type in the “name it” box under any result. Unnamed measurements still export, but named ones are what the AI can act on. Delete clutter with ×.</li>
-        <li><b>Pictures</b> (2D): <b>Write size</b> (<kbd>D</kbd>) lets you pick two points on a photo and type the size you measured on the real object; no calibration needed. The 2D panel has its own <b>Brief for AI…</b> and <b>Save PNG</b>.</li>
+        <li><b>Pictures</b> (2D): <b>Size</b> (<kbd>D</kbd>) lets you pick two points on a photo and type the size you measured on the real object; no calibration needed. The 2D panel has its own <b>Brief for AI…</b> and <b>Save PNG</b>.</li>
         <li><b>Your work is kept</b> in this browser per file and returns when you reopen the same file.</li>
       </ul>
     </section>
@@ -345,8 +378,10 @@
       <table>
         <tr><td><b>Known length</b> <kbd>K</kbd></td><td>For a flat, straight-on picture. Click both ends of something whose real size you know, type the length, press Enter.</td></tr>
         <tr><td><b>Angled photo</b> <kbd>R</kbd></td><td>For a picture taken from the side. Click the 4 corners of a real rectangle on the part, going round in order, then type <code>width x height</code> (side 1→2, then side 2→3). Perspective is corrected.</td></tr>
+        <tr><td><b>Crop</b> <kbd>C</kbd>, ⟲ ⟳, <b>Uncrop</b></td><td>Drag a box to keep only that part of the picture; turn it a quarter; <b>Uncrop</b> brings the full picture back. Everything drawn moves along.</td></tr>
         <tr><td><b>Line</b> <kbd>L</kbd></td><td>Click two points, or press and drag. Hold <kbd>Shift</kbd> to keep it horizontal, vertical or at 45°.</td></tr>
-        <tr><td><b>Write size</b> <kbd>D</kbd></td><td>Click two points (or drag), then type the size yourself, e.g. <code>85 mm</code>. No calibration needed. Double-click it later to change the text.</td></tr>
+        <tr><td><b>Size</b> <kbd>D</kbd></td><td>Drag across the thing you measured (or click its two ends), then type the size and what it is, e.g. <code>58.4 mm outer diameter</code>. No calibration needed. Double-click it later to change it.</td></tr>
+        <tr><td><b>Arrow</b> <kbd>W</kbd>, <b>Box</b> <kbd>B</kbd></td><td>Arrow: drag from where the words should sit to the thing you mean. Box: drag around an area. Then type what it is.</td></tr>
         <tr><td><b>Angle</b> <kbd>A</kbd></td><td>3 points: arm, corner, arm.</td></tr>
         <tr><td><b>Scribble</b> <kbd>P</kbd></td><td>Drag to draw freehand.</td></tr>
         <tr><td><b>Note</b> <kbd>T</kbd></td><td>Click, type text or a dimension, press Enter.</td></tr>
@@ -356,8 +391,21 @@
         <li><b>Adjust</b>: with no tool active, drag any end point or rectangle corner. Numbers update as you drag.</li>
         <li><b>Correct a dimension</b>: double-click a line and type what it really measures. It turns blue as a known length and all other lines rescale. Clear the box and press Enter to make it an ordinary line again. Double-click a note to edit it.</li>
         <li><b>Calibration box</b> (right): shows what the scale is based on and warns if your known lengths disagree. <b>Reset</b> forgets the scale. Before any scale is set, lengths show in pixels.</li>
-        <li><b>Undo</b> ⌘Z / Ctrl+Z. <kbd>Delete</kbd> removes the selected item. <b>Save PNG</b> exports the picture with everything drawn on it. <b>Copy</b> copies the numbers.</li>
+        <li><b>Undo</b> (button, or ⌘Z / Ctrl+Z) steps back through every change: marks, crops, turns. <b>Redo</b> is ⇧⌘Z. <kbd>Delete</kbd> removes the selected item. <b>Save PNG</b> exports the picture with everything drawn on it. <b>Copy</b> copies the numbers.</li>
         <li>Only things lying in the calibrated flat plane measure correctly. Anything nearer or farther from the camera reads wrong.</li>
+      </ul>
+    </section>
+
+    <section id="h-job"><h3>Job: many photos, several parts, one package for an AI</h3>
+      <p>For designing a part that must fit real things you photographed. Needs the local server.</p>
+      <ul>
+        <li><b>Start</b>: browse to the photo folder on the left and press <b>Start a job from N photos here</b>. The job is saved in that folder as <code>caliper-job.json</code>.</li>
+        <li><b>Parts bar</b> (top left of the photo): <b>+ New part</b> (<kbd>G</kbd>), drag a box around one object and name it. On other photos of the same object, click its name in the bar and drag a box: no typing, and that is how the views are tied together. Sizes, arrows and boxes drawn inside a part's box belong to that part.</li>
+        <li><b>What you want made</b> goes in the box on the left, in your own words, using the part names. The list under it only shows what you marked; <b>✎</b> renames a part and <b>×</b> removes it with its boxes and sizes.</li>
+        <li><b>Sizes</b> go on a photo: pick <b>Size</b> (<kbd>D</kbd>), drag across the thing you measured, type the size and what it is, e.g. <code>58.4 mm outer diameter</code>. It is added to that part's list. <b>Arrow</b> (<kbd>W</kbd>) and <b>Box</b> (<kbd>B</kbd>) point out features in your own words.</li>
+        <li><b>Photos</b>: pick one in the strip (<kbd>←</kbd> <kbd>→</kbd>), tick the parts it shows, choose the kind of view, crop, turn and mark it up. Photos you leave out are skipped.</li>
+        <li><b>Build package for the AI…</b> writes a zip into the folder with <code>BRIEF.md</code>, <code>job.json</code> and the prepared photos. Give that zip to the AI.</li>
+        <li>Typed sizes are what the AI is told to trust. Sizes scaled from a photo are marked as estimates.</li>
       </ul>
     </section>
 
@@ -380,16 +428,19 @@
       <p><b>2D picture</b></p>
       <table>
         <tr><td><kbd>K</kbd> <kbd>R</kbd></td><td>Known length, Angled photo (4 corners)</td></tr>
-        <tr><td><kbd>L</kbd> <kbd>D</kbd> <kbd>A</kbd></td><td>Line, Write size, Angle</td></tr>
-        <tr><td><kbd>P</kbd> <kbd>T</kbd></td><td>Scribble, Note</td></tr>
+        <tr><td><kbd>L</kbd> <kbd>D</kbd> <kbd>A</kbd></td><td>Line, Size, Angle</td></tr>
+        <tr><td><kbd>P</kbd> <kbd>T</kbd> <kbd>C</kbd></td><td>Scribble, Note, Crop</td></tr>
+        <tr><td><kbd>W</kbd> <kbd>B</kbd></td><td>Arrow, Box</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Previous / next photo in a job</td></tr>
         <tr><td><kbd>Shift</kbd></td><td>Keep a line straight (0°, 45°, 90°)</td></tr>
-        <tr><td>⌘Z / Ctrl+Z</td><td>Undo the last item</td></tr>
+        <tr><td>⌘Z / Ctrl+Z</td><td>Undo the last change (mark, crop, turn). ⇧⌘Z or Ctrl+Y redoes it</td></tr>
         <tr><td>⌘V / Ctrl+V</td><td>Paste a picture from the clipboard</td></tr>
       </table>
     </section>
   </div>
 </aside>
 <script type="module" src="js/main.js"></script>
+<script type="module" src="js/job.js"></script>
 <script type="module" src="js/help.js"></script>
 </body>
 </html>

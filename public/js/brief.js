@@ -3,8 +3,11 @@ const $ = (s) => document.querySelector(s);
 const dlg = $('#brief'), ta = $('#brief-text');
 let current = { filename: 'brief.md', savePicture: null };
 
-export function showBrief(text, filename, savePicture) {
+const NOTE = $('#brief-note').textContent;
+export function showBrief(text, filename, savePicture, note = NOTE) {
   current = { filename, savePicture };
+  $('#brief-note').textContent = note;
+  $('#brief-pic').hidden = !savePicture;
   ta.value = text;
   $('#brief-msg').textContent = '';
   dlg.showModal();

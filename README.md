@@ -77,10 +77,38 @@ Switch to **2D picture** (or open / drop / paste a PNG or JPG). First tell it th
 - **Angled photo** (`R`): for a picture taken from the side. Click the four corners of a real rectangle on the part,
   in order, and type `width x height`. Perspective is corrected for everything lying in that same flat plane.
 
+**Crop** (`C`) cuts the picture down to what matters, ⟲ ⟳ turn it a quarter, and **Uncrop** brings the full picture back;
+everything drawn on it moves along.
+
 Then **Line** (`L`, Shift keeps it straight) and **Angle** (`A`) measure in real units. **Scribble** (`P`) draws
 freehand and **Note** (`T`) types text onto the picture. With no tool active, drag any point to adjust it, and
 double-click a line to type what it really measures: it becomes a known length and all other lines update.
 **Save PNG** exports the picture with everything drawn on it.
+
+## Job: a folder of photos to a package for an AI (local server only)
+
+For designing a part that has to fit real objects you photographed, for example a hose connector.
+
+1. Start the server on the photo folder (`node server.js ~/photos/dust-hose`) or browse to it, then press
+   **Start a job from N photos here**. Photos in sub-folders are included; HEIC photos open on a Mac.
+2. **Parts bar** (top left of the photo): press **+ New part** (`G`), drag a box around one object and name it.
+   On the next photos, click that name in the bar and drag a box around the same object: no typing, and that ties
+   the views together. Marks drawn inside a part's box belong to that part.
+   The list on the left only mirrors what you marked: ✎ renames a part, × removes it with its boxes and sizes.
+   Say what you want made in the box above it, in your own words, using the part names.
+3. **Sizes** go straight onto a photo: pick **Size** (`D`), drag across the thing you measured, and type the size and
+   what it is, e.g. `58.4 mm outer diameter`. It is drawn as a double-headed arrow and added to that part's list.
+   **Arrow** (`W`) and **Box** (`B`) point at or surround a feature, with your words for it.
+   On another photo of the same part, drag the Size arrow and click one of the part's sizes offered under the text
+   box to reuse it: the same size is then shown on both views. Double-click any mark to retype it; click a
+   part's box to pick a different part for it, name a new one, rename the part everywhere, or remove the box. **Undo** (⌘Z) steps back through every change, crops included.
+4. **Photos** (strip at the bottom, ← → to step): add a caption if it helps,
+   **Crop** (`C`) and turn it, and mark it up with the picture tools. A photo with two parts asks which part each mark belongs to.
+5. **Build package for the AI…** writes `<job>-cad-package.zip` into the folder: `BRIEF.md` (goal, parts, sizes, how the
+   parts join, open questions, instructions for the AI), `job.json`, and the cropped photos, marked and clean.
+
+The job is saved as `caliper-job.json` in the photo folder, so it reopens where you left off. The *Still to do* list
+shows what the AI would otherwise have to guess.
 
 ## Brief for a box or add-on (hand-off to an AI)
 
@@ -94,7 +122,7 @@ The numbered panel on the right of the 3D view collects what an AI needs to desi
 5. **Export**: *Brief for AI…* (text to copy or download) and *Save 6 views* (one picture of all sides).
 
 Any measurement can be given a name in the box under it; named measurements go into the brief. On pictures,
-**Write size** (`D`) lets you pick two points and type the size yourself. Work is saved in the browser per file.
+**Size** (`D`) lets you pick two points and type the size yourself; **Arrow** (`W`) and **Box** (`B`) point out features. Work is saved in the browser per file.
 
 ## Notes
 

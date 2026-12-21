@@ -4,6 +4,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { showBrief, download } from './brief.js';
 import { isImageName, openImage, setMode, is2D, api as imageApi } from './image2d.js';
+import { offer as offerJob, open as openJob, api as jobApi } from './job.js';
 import { buildTopology, pickFace, relateFaces, circleFrom3, closestOnSegment, cornerPos, triNormal } from './analysis.js';
 
 // CAD convention: Z is up.
@@ -1073,6 +1074,7 @@ async function browse(dir) {
   if (!j.entries.some((e) => e.type === 'file')) rows.push('<li class="note">No models or pictures in this folder.</li>');
   $('#files').innerHTML = rows.join('');
   markCurrent();
+  offerJob(j.dir);
   return true;
 }
 
@@ -1130,7 +1132,7 @@ $('#path-form').addEventListener('submit', async (e) => {
   const v = $('#path-input').value.trim().replace(/^["']|["']$/g, '');
   if (!v) return;
   let ok;
-  if (/\.(stl|step|stp|iges|igs|brep|png|jpe?g|webp|gif|bmp)$/i.test(v)) {
+  if (/\.(stl|step|stp|iges|igs|brep|png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(v)) {
     ok = await loadPath(v);
     if (ok) browse(v.replace(/[\\/][^\\/]*$/, '') || '/');
   } else ok = await browse(v);
@@ -1598,29 +1600,36 @@ $('#sample-btn').addEventListener('click', async () => {
 
 const ready = (async () => {
   // Hosted as plain web pages there is no local server, so no folder list or path box.
-  let local = false;
+  let local = false, cfg = {};
   try {
     const r = await fetch('api/config');
     local = r.ok && (r.headers.get('content-type') || '').includes('json');
+    if (local) cfg = await r.json();
   } catch {}
   document.body.classList.toggle('hosted', !local);
   if (!local) return;
   const file = new URLSearchParams(location.search).get('file');
+  const jobDir = new URLSearchParams(location.search).get('job');
   let dir = '';
-  if (file) dir = file.replace(/[\\/][^\\/]*$/, '') || '/';
+  if (jobDir) dir = jobDir;
+  else if (file) dir = file.replace(/[\\/][^\\/]*$/, '') || '/';
   else {
     try {
-      dir = localStorage.getItem('caliper.dir') || '';
+      // A folder named when the server was started wins the first time; after that, the last folder browsed.
+      const fresh = cfg.given && localStorage.getItem('caliper.started') !== String(cfg.started);
+      dir = fresh ? cfg.startDir : localStorage.getItem('caliper.dir') || '';
+      localStorage.setItem('caliper.started', String(cfg.started));
     } catch {}
   }
   if (!(await browse(dir)) && dir) await browse('');
-  if (file) await loadPath(file);
+  if (jobDir) await openJob(jobDir);
+  else if (file) await loadPath(file);
 })();
 
 // Handle for the console and automated checks.
 window.caliper = {
   ready, loadPath, setTool, setView, setOrtho, pickAt, measurements, settings,
-  describe, pickFace, findHoles, saveViewSheet, get holeGroups() { return holeGroups; }, brief3d, origin, project: (p) => project(V(p)), image: imageApi, align,
+  job: jobApi, describe, pickFace, findHoles, saveViewSheet, get holeGroups() { return holeGroups; }, brief3d, origin, project: (p) => project(V(p)), image: imageApi, align,
   get model() { return model; },
   get camera() { return camera; },
   controls,
