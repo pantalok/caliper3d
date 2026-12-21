@@ -70,7 +70,7 @@ function setup() {
   let down = null;
   canvas.addEventListener('pointerdown', (e) => {
     down = { x: e.clientX, y: e.clientY };
-    if (e.button) return;
+    if (e.button || tool) return; // with the caliper on, clicks measure and nothing moves
     const hit = hitAt(e.clientX, e.clientY), it = hit && item(hit.id);
     if (!it || it.id !== selected || it.lock) return;
     controls.enabled = false;
@@ -81,6 +81,7 @@ function setup() {
   canvas.addEventListener('pointermove', (e) => {
     if (drag) return dragTo(e);
     if (e.buttons) return hint('');
+    if (tool) { const h = hitAt(e.clientX, e.clientY); if (calFrom) { calTo = h ? snapPoint(h) : null; drawMeasures(); } return hint(''); }
     const hit = hitAt(e.clientX, e.clientY), it = hit && item(hit.id);
     canvas.style.cursor = it && it.id === selected && !it.lock ? 'move' : '';
     hint(it ? (it.id === selected ? (it.lock ? `${it.name} (locked)` : '') : it.name) : '', e);
@@ -94,6 +95,7 @@ function setup() {
       return;
     }
     if (!down || e.type !== 'pointerup' || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button) return;
+    if (tool) return caliperClick(hitAt(e.clientX, e.clientY));
     select(hitAt(e.clientX, e.clientY)?.id);
   };
   canvas.addEventListener('pointerup', up);
@@ -161,7 +163,7 @@ function hitAt(x, y) {
   aim(x, y);
   ray.firstHitOnly = !cut.on; // with the view cut open, the first thing hit may be in the part that was cut away
   const hit = ray.intersectObjects([...things.values()].filter((t) => t.group.visible).map((t) => t.mesh), false).find((h) => !cutHides(h.point));
-  return hit ? { id: hit.object.userData.id, point: hit.point } : null;
+  return hit ? { id: hit.object.userData.id, point: hit.point, raw: hit } : null;
 }
 function hint(text, e) {
   const el = $('#lay-tip');
@@ -503,6 +505,7 @@ function checkFit() {
   }
   measurePairs();
   drawMeasures();
+  table();
   apply();
   list();
   live();
@@ -683,6 +686,24 @@ $('#lay-where').addEventListener('click', async (e) => {
   if (!r.ok) host.toast((await r.json().catch(() => ({}))).error || 'Could not show the folder');
 });
 $('#lay-meas').addEventListener('click', async (e) => {
+  const id = e.target.id, del = e.target.closest('[data-del]'), tr = e.target.closest('tr[data-id]');
+  if (id === 'lay-meas-copy') { try { await navigator.clipboard.writeText(measureText()); host.toast('Measurements copied.', true); } catch { host.toast('Could not copy.'); } }
+  else if (id === 'lay-meas-x') { show.meas = false; tool = null; calFrom = calTo = null; drawMeasures(); table(); }
+  else if (id === 'lay-cal-clear') { cals().length = 0; host.dirty(); drawMeasures(); table(); }
+  else if (del) { cals().splice(+del.dataset.del, 1); host.dirty(); drawMeasures(); table(); }
+  else if (tr) select(tr.dataset.id === selected ? null : tr.dataset.id);
+});
+$('#lay-meas').addEventListener('change', (e) => { const i = e.target.dataset.cal; if (i !== undefined && cals()[i]) { cals()[i].name = e.target.value.trim(); host.dirty(); } });
+// pointing at one part in "Gap to each part" shows only the gaps to that part
+$('#lay-meas').addEventListener('pointerover', (e) => { const i = +(e.target.closest('[data-pair]')?.dataset.pair ?? -1); if (i !== hoverPair) { hoverPair = i; drawMeasures(); } });
+$('#lay-meas').addEventListener('pointerleave', () => { if (hoverPair >= 0) { hoverPair = -1; drawMeasures(); } });
+$('#lay-where').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-show]');
+  if (!b) return;
+  const r = await fetch(`api/reveal?dir=${encodeURIComponent(host.dir())}&sub=${b.dataset.show}`, { method: 'POST', headers: { 'X-Caliper': '1' } });
+  if (!r.ok) host.toast((await r.json().catch(() => ({}))).error || 'Could not show the folder');
+});
+$('#lay-meas').addEventListener('click', async (e) => {
   if (e.target.id === 'lay-meas-copy') { try { await navigator.clipboard.writeText(measureText()); host.toast('Measurements copied.', true); } catch { host.toast('Could not copy.'); } return; }
   const tr = e.target.closest('tr[data-id]');
   if (tr) select(tr.dataset.id);
@@ -696,7 +717,8 @@ $('#lay-bar').addEventListener('click', (e) => {
   else if (b?.id === 'lay-undo') stepBack();
   else if (b?.id === 'lay-redo') stepOn();
   else if (b?.id === 'lay-snap') { snapOn = !snapOn; b.classList.toggle('on', snapOn); }
-  else if (b?.id === 'lay-sizes' || b?.id === 'lay-gaps') { const k = b.id.slice(4); show[k] = !show[k]; b.classList.toggle('on', show[k]); queueFit(true); }
+  else if (b?.id === 'lay-meas-btn') { show.meas = !show.meas; if (!show.meas) tool = null; calFrom = calTo = null; queueFit(true); }
+  else if (b?.id === 'lay-cal-btn') setTool(tool ? null : 'caliper');
 });
 // files dropped on the layout are added to it (anywhere else on the page they open on their own, as before)
 const lay = $('#lay');
@@ -729,7 +751,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && k.toLowerCase() === 'z') e.shiftKey ? stepOn() : stepBack();
   else if (mod && k.toLowerCase() === 'y') stepOn();
   else if (mod) return;
-  else if (k === 'Escape') select(null);
+  else if (k === 'Escape') { if (calFrom) { calFrom = calTo = null; drawMeasures(); table(); } else if (tool) setTool(null); else select(null); }
   else if (selected && k.startsWith('Arrow')) {
     const { right, up } = screenAxes(), v = k === 'ArrowRight' ? right : k === 'ArrowLeft' ? right.map((x) => -x) : k === 'ArrowUp' ? up : up.map((x) => -x);
     nudge(v[0] * step, v[1] * step, 0);
@@ -741,21 +763,32 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 // ------------------------------------------------------------ measurements
-// Sizes: the box each part takes up, with its three lengths. Gaps: the room between every two parts, straight along
-// each axis, drawn where it was measured. Both also as a table that can be copied.
-const show = { sizes: false, gaps: false };
-let pairs = [], labels = [], labelsFor = '';
+// One part at a time, so the view stays readable: pick a part and its size and the room on each of its six sides are
+// drawn; the panel lists the same and, on request, the gap to each other part. The caliper is for anything else:
+// click two points on the parts and the distance stays in the view and in the list.
+const show = { meas: false };
+let tool = null, calFrom = null, calTo = null; // the caliper: on or off, its first point, and where the pointer is now
+let pairs = [], around = null, hoverPair = -1, labels = [], labelsFor = null;
 const AXC = ['#ff6b6b', '#51cf66', '#5c9dff'];
-/** Room between every two parts in view (only those involving the picked part, when one is picked). */
+const SIDE_WORD = { '-x': '−X', '+x': '+X', '-y': '−Y', '+y': '+Y', '-z': 'below', '+z': 'above' };
+const cals = () => { const sc = host.job().scene; return (sc.measures ||= []); };
+const mm2 = (v) => String(Math.round(v * 100) / 100);
+/** The picked part against every other part in view: the gap to each, and the nearest thing on each of its six sides. */
 function measurePairs() {
   pairs = [];
-  if (!show.gaps || drag) return; // while a part is being dragged only overlaps are checked: the gaps come back when it is let go
-  const vis = [...things.values()].filter((t) => t.group.visible);
-  for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
-    const a = vis[i], b = vis[j], hit = clashes.find((c) => (c.a === a.item.id && c.b === b.item.id) || (c.a === b.item.id && c.b === a.item.id));
-    if (hit) { pairs.push({ a, b, overlap: hit.depth }); continue; }
-    const mA = poseMatrix(a.item), mB = poseMatrix(b.item);
-    pairs.push({ a, b, min: clearance(a.body, mA, b.body, mB), dirs: gapLines(a.body, mA, b.body, mB) });
+  around = null;
+  hoverPair = -1;
+  const t = thing();
+  if (!show.meas || !t || drag) return; // while a part is dragged only overlaps are checked: the gaps come back when it is let go
+  const mA = poseMatrix(t.item);
+  around = {};
+  for (const o of things.values()) {
+    if (o === t || !o.group.visible) continue;
+    const hit = clashes.find((c) => (c.a === t.item.id && c.b === o.item.id) || (c.a === o.item.id && c.b === t.item.id));
+    if (hit) { pairs.push({ b: o, overlap: hit.depth }); continue; }
+    const dirs = gapLines(t.body, mA, o.body, poseMatrix(o.item));
+    pairs.push({ b: o, dirs });
+    for (const [k, g] of Object.entries(dirs)) if (g && (!around[k] || g.d < around[k].d)) around[k] = { ...g, to: o.item.name };
   }
 }
 function drawMeasures() {
@@ -768,38 +801,34 @@ function drawMeasures() {
     l.renderOrder = 8;
     gl.dims.add(l);
   };
-  if (show.sizes) for (const t of things.values()) {
-    if (!t.group.visible) continue;
+  const mid = (a, b) => new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  const t = thing();
+  if (show.meas && t && t.group.visible) {
     const b = boxOf(t), lo = b.min, hi = b.max, c = (x, y, z) => [x ? hi.x : lo.x, y ? hi.y : lo.y, z ? hi.z : lo.z], pts = [];
     for (const [p, q] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) pts.push(...c(p & 1, p & 2, p & 4), ...c(q & 1, q & 2, q & 4));
-    seg(pts, t.item.color, 0.55);
-    // one length per direction, on the three edges that meet at the front right bottom corner
+    seg(pts, 0xffb224, 0.5);
     labels.push({ at: new THREE.Vector3((lo.x + hi.x) / 2, lo.y, lo.z), text: mm(hi.x - lo.x), color: AXC[0], cls: 'size' },
       { at: new THREE.Vector3(hi.x, (lo.y + hi.y) / 2, lo.z), text: mm(hi.y - lo.y), color: AXC[1], cls: 'size' },
       { at: new THREE.Vector3(hi.x, lo.y, (lo.z + hi.z) / 2), text: mm(hi.z - lo.z), color: AXC[2], cls: 'size' });
-  }
-  if (show.gaps) {
-    const pts = [];
-    for (const p of pairs) {
-      if (selected && p.a.item.id !== selected && p.b.item.id !== selected) continue;
-      if (p.overlap) continue;
-      let drawn = false;
-      for (const g of Object.values(p.dirs)) {
-        if (!g || g.d < 0.005) continue;
-        pts.push(...g.a, ...g.b);
-        labels.push({ at: new THREE.Vector3((g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2, (g.a[2] + g.b[2]) / 2), text: mm(g.d), cls: 'gap', title: `${p.a.item.name} to ${p.b.item.name}` });
-        drawn = true;
-      }
-      // parts that do not face each other squarely along any axis still have a shortest distance
-      if (!drawn && p.min.from && p.min.gap > 0.005 && Number.isFinite(p.min.gap)) {
-        pts.push(...p.min.from, ...p.min.at);
-        labels.push({ at: new THREE.Vector3((p.min.from[0] + p.min.at[0]) / 2, (p.min.from[1] + p.min.at[1]) / 2, (p.min.from[2] + p.min.at[2]) / 2), text: mm(p.min.gap), cls: 'gap', title: `${p.a.item.name} to ${p.b.item.name}` });
-      }
+    // the room on each side, or (while a row of the list is pointed at) the gaps to that one part
+    const lines = hoverPair >= 0 && pairs[hoverPair]?.dirs ? Object.values(pairs[hoverPair].dirs).map((g) => g && { ...g, to: pairs[hoverPair].b.item.name }) : Object.values(around || {});
+    const gp = [];
+    for (const g of lines) {
+      if (!g || g.d < 0.005) continue;
+      gp.push(...g.a, ...g.b);
+      labels.push({ at: mid(g.a, g.b), text: mm(g.d), cls: 'gap', title: `to ${g.to}` });
     }
-    if (pts.length) seg(pts, 0x4cc9f0, 1);
+    if (gp.length) seg(gp, 0x4cc9f0, 1);
   }
-  labelsFor = '';
-  table();
+  if (show.meas || tool) {
+    const cp = [];
+    for (const m of cals()) { cp.push(...m.a, ...m.b); labels.push({ at: mid(m.a, m.b), text: mm2(Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2])), cls: 'cal' }); }
+    if (calFrom && calTo) { cp.push(...calFrom, ...calTo); labels.push({ at: mid(calFrom, calTo), text: mm2(Math.hypot(calFrom[0] - calTo[0], calFrom[1] - calTo[1], calFrom[2] - calTo[2])), cls: 'cal live' }); }
+    if (cp.length) seg(cp, 0xffb224, 1);
+    if (calFrom) labels.push({ at: new THREE.Vector3(...calFrom), text: '●', cls: 'dot' });
+  }
+  labelsFor = null;
+  draw();
 }
 /** Put the number labels where their points are on screen now. Called after every redraw. */
 function placeLabels() {
@@ -816,34 +845,72 @@ function placeLabels() {
     if (!off) s.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * gl.W}px, ${((1 - p.y) / 2) * gl.H}px)`;
   });
 }
-const SIDE_WORD = { '-x': '−X', '+x': '+X', '-y': '−Y', '+y': '+Y', '-z': 'below', '+z': 'above' };
+const calText = (m) => { const d = [0, 1, 2].map((k) => Math.abs(m.b[k] - m.a[k])); return { len: mm2(Math.hypot(...d)), parts: `X ${mm2(d[0])} · Y ${mm2(d[1])} · Z ${mm2(d[2])}` }; };
 function measureText() {
   const L = ['Sizes (mm), as placed: X × Y × Z'];
   for (const t of things.values()) { const s = boxOf(t).getSize(new THREE.Vector3()); L.push(`  ${t.item.name}: ${mm(s.x)} × ${mm(s.y)} × ${mm(s.z)}`); }
-  if (pairs.length) L.push('', 'Gaps (mm)');
-  for (const p of pairs) {
-    if (p.overlap) { L.push(`  ${p.a.item.name} and ${p.b.item.name}: OVERLAP ${mm(p.overlap)}`); continue; }
-    const d = Object.entries(p.dirs).filter(([, g]) => g).map(([k, g]) => `${SIDE_WORD[k]} ${g.d < 0.005 ? 'touching' : mm(g.d)}`);
-    L.push(`  ${p.a.item.name} to ${p.b.item.name}: ${d.length ? d.join(', ') : `nearest ${Number.isFinite(p.min.gap) ? mm(p.min.gap) : '?'}`}`);
+  if (thing() && pairs.length) {
+    L.push('', `Gaps around ${thing().item.name} (mm)`);
+    for (const p of pairs) {
+      if (p.overlap) { L.push(`  to ${p.b.item.name}: OVERLAP ${mm(p.overlap)}`); continue; }
+      const d = Object.entries(p.dirs).filter(([, g]) => g).map(([k, g]) => `${SIDE_WORD[k]} ${g.d < 0.005 ? 'touching' : mm(g.d)}`);
+      if (d.length) L.push(`  to ${p.b.item.name}: ${d.join(', ')}`);
+    }
   }
+  if (cals().length) { L.push('', 'Measured with the caliper (mm)'); cals().forEach((m, i) => { const c = calText(m); L.push(`  ${m.name || `#${i + 1}`}: ${c.len}  (${c.parts})`); }); }
   return L.join('\n');
 }
 function table() {
-  const el = $('#lay-meas'), on = show.sizes || show.gaps;
-  el.hidden = !on || !things.size;
+  const el = $('#lay-meas'), t = thing();
+  el.hidden = !show.meas || !things.size;
+  $('#lay-meas-btn').classList.toggle('on', show.meas);
+  $('#lay-cal-btn').classList.toggle('on', tool === 'caliper');
+  $('#lay-gl').classList.toggle('cal', tool === 'caliper');
   if (el.hidden) return;
-  let h = '<div class="mh"><b>Measurements</b><span class="muted">mm</span><span class="spacer"></span><button class="mini" id="lay-meas-copy" title="Copy all of this as text">Copy</button></div>';
-  if (show.sizes) h += `<table><tr><th>Part</th><th style="color:${AXC[0]}">X</th><th style="color:${AXC[1]}">Y</th><th style="color:${AXC[2]}">Z</th></tr>${[...things.values()].filter((t) => t.group.visible).map((t) => { const s = boxOf(t).getSize(new THREE.Vector3()); return `<tr data-id="${t.item.id}" class="${t.item.id === selected ? 'sel' : ''}"><td><i style="background:${esc(t.item.color)}"></i>${esc(t.item.name)}</td><td>${mm(s.x)}</td><td>${mm(s.y)}</td><td>${mm(s.z)}</td></tr>`; }).join('')}</table>`;
-  if (show.gaps) {
-    const rows = pairs.filter((p) => !selected || p.a.item.id === selected || p.b.item.id === selected).map((p) => {
-      const title = `<div class="pt"><i style="background:${esc(p.a.item.color)}"></i>${esc(p.a.item.name)} <span class="muted">to</span> <i style="background:${esc(p.b.item.color)}"></i>${esc(p.b.item.name)}</div>`;
-      if (p.overlap) return `${title}<div class="pv bad">overlap ${mm(p.overlap)}</div>`;
-      const d = Object.entries(p.dirs).filter(([, g]) => g);
-      return `${title}<div class="pv">${d.length ? d.map(([k, g]) => `<span><em>${SIDE_WORD[k]}</em>${g.d < 0.005 ? 'touching' : mm(g.d)}</span>`).join('') : `<span><em>nearest</em>${Number.isFinite(p.min.gap) ? mm(p.min.gap) : '?'}</span>`}</div>`;
-    });
-    h += `<div class="gh">Gaps${selected ? ` around ${esc(nameOf(selected))}` : ' between parts'}<span class="muted"> · from the first part towards…</span></div>${rows.join('') || '<div class="muted">Add a second part to see gaps.</div>'}`;
+  let h = '<div class="mh"><b>Measurements</b><span class="muted">mm</span><span class="spacer"></span><button class="mini" id="lay-meas-copy" title="Copy all of this as text">Copy</button><button class="mini" id="lay-meas-x" title="Close">×</button></div>';
+  h += `<table><tr><th>Part</th><th style="color:${AXC[0]}">X</th><th style="color:${AXC[1]}">Y</th><th style="color:${AXC[2]}">Z</th></tr>${[...things.values()].filter((o) => o.group.visible).map((o) => { const s = boxOf(o).getSize(new THREE.Vector3()); return `<tr data-id="${o.item.id}" class="${o.item.id === selected ? 'sel' : ''}" title="Pick this part"><td><i style="background:${esc(o.item.color)}"></i>${esc(o.item.name)}</td><td>${mm(s.x)}</td><td>${mm(s.y)}</td><td>${mm(s.z)}</td></tr>`; }).join('')}</table>`;
+  if (!t) h += '<p class="muted tip">Pick a part, here or in the view, to see the room around it.</p>';
+  else if (around) {
+    const bad = pairs.filter((p) => p.overlap);
+    h += `<div class="gh">Room around ${esc(t.item.name)}</div>${bad.map((p) => `<div class="pv bad">overlaps ${esc(p.b.item.name)} by ${mm(p.overlap)}</div>`).join('')}
+      <div class="sides">${Object.keys(SIDE_WORD).map((k) => { const g = around[k]; return `<span><em>${SIDE_WORD[k]}</em><b>${g ? (g.d < 0.005 ? 'touching' : mm(g.d)) : 'open'}</b>${g ? `<small>${esc(g.to)}</small>` : ''}</span>`; }).join('')}</div>`;
+    const each = pairs.map((p, i) => ({ p, i, d: p.dirs ? Object.entries(p.dirs).filter(([, g]) => g) : [] })).filter((x) => x.d.length);
+    if (each.length > 1) h += `<details class="each"${$('#lay-meas details.each')?.open ? ' open' : ''}><summary>Gap to each part</summary>${each.map(({ p, i, d }) => `<div class="pair" data-pair="${i}" title="Point here to see only these gaps in the view"><div class="pt"><i style="background:${esc(p.b.item.color)}"></i>${esc(p.b.item.name)}</div><div class="pv">${d.map(([k, g]) => `<span><em>${SIDE_WORD[k]}</em>${g.d < 0.005 ? 'touching' : mm(g.d)}</span>`).join('')}</div></div>`).join('')}</details>`;
   }
+  const list = cals();
+  h += `<div class="gh">Caliper${list.length ? `<span class="spacer"></span><button class="mini" id="lay-cal-clear" title="Remove all caliper measurements">Clear</button>` : ''}</div>`;
+  h += list.length ? list.map((m, i) => { const c = calText(m); return `<div class="cal"><input type="text" data-cal="${i}" value="${esc(m.name || '')}" placeholder="#${i + 1}: name it" spellcheck="false" autocomplete="off" aria-label="Name of this measurement"><b>${c.len}</b><button class="mini" data-del="${i}" title="Remove this measurement">×</button><small>${c.parts}</small></div>`; }).join('')
+    : `<p class="muted tip">${tool ? 'Click two points on the parts. Clicks snap to corners.' : 'Turn on <b>Caliper</b> below, then click two points on the parts to measure between them.'}</p>`;
   el.innerHTML = h;
+}
+/** The point a caliper click means: the nearest corner of the triangle that was hit when it is close on screen, else the spot itself. */
+function snapPoint(hit) {
+  const g = hit.raw.object.geometry, pos = g.attributes.position, f = hit.raw.face, m = hit.raw.object.matrixWorld, here = hit.point.clone().project(gl.camera);
+  let best = hit.point, bd = 12; // pixels
+  for (const i of [f.a, f.b, f.c]) {
+    const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m), s = v.clone().project(gl.camera);
+    const d = Math.hypot(((s.x - here.x) * gl.W) / 2, ((s.y - here.y) * gl.H) / 2);
+    if (d < bd) { bd = d; best = v; }
+  }
+  return best.toArray().map((x) => Math.round(x * 1e3) / 1e3);
+}
+function caliperClick(hit) {
+  if (!hit) return;
+  const p = snapPoint(hit);
+  if (!calFrom) calFrom = p;
+  else {
+    if (Math.hypot(p[0] - calFrom[0], p[1] - calFrom[1], p[2] - calFrom[2]) > 1e-3) { cals().push({ a: calFrom, b: p, name: '' }); host.dirty(); }
+    calFrom = calTo = null;
+  }
+  drawMeasures();
+  table();
+}
+function setTool(t) {
+  tool = t;
+  calFrom = calTo = null;
+  if (t) show.meas = true;
+  drawMeasures();
+  table();
 }
 
 // ------------------------------------------------------------ for the chat
@@ -897,6 +964,10 @@ function describe() {
     const side = SIDES.map(([d, l]) => { const g = roomOf(t, d); return `${l} ${g ? (g.d < 0.005 ? `touches ${g.to}` : `${r2(g.d)} to ${g.to}`) : 'open'}`; });
     const under = roomOf(t, '-z');
     L.push(`- Room around ${t.item.name}: ${side.join('; ')}.${under && under.d > 0.05 ? ` **It hangs ${r2(under.d)} mm above ${under.to}: it needs something to rest on.**` : ''}`);
+  }
+  if (cals().length) {
+    L.push('', '## What I measured in the layout with the caliper', '');
+    cals().forEach((m, i) => { const c = calText(m); L.push(`- ${m.name || `Measurement ${i + 1}`}: ${c.len} mm, from [${m.a.map(r2).join(', ')}] to [${m.b.map(r2).join(', ')}] (along ${c.parts})`); });
   }
   L.push('');
   const S = ['// Written by Caliper3D from the 3D layout before every chat message. Do not edit: changes are overwritten.', '// Millimetres, Z up, floor at Z = 0. For each part: the box it takes up in the layout.', '//   NAME_min, NAME_max, NAME_size   and   NAME_box(grow)   a solid of that box, made bigger by "grow" on every side', ''];
@@ -989,6 +1060,7 @@ export function reset() {
   for (const id of [...things.keys()]) drop(id);
   selected = solo = null;
   found = [];
+  show.meas = false; tool = null; calFrom = calTo = null; pairs = []; around = null;
   broken.clear();
   undo = []; redo = []; clashes = []; room = null; active = false;
   resetCut();
