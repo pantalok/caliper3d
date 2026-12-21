@@ -75,7 +75,8 @@ export async function offer(folder) {
     const n3 = j.models?.length || 0;
     if (!r.ok || (!j.pics.length && !n3 && !j.hasJob)) return;
     offered = j;
-    b.textContent = j.hasJob ? 'Open the job in this folder' : j.pics.length ? `Start a job from ${j.pics.length} photo${j.pics.length > 1 ? 's' : ''} here` : `Start a job from ${n3} 3D file${n3 > 1 ? 's' : ''} here`;
+    b.textContent = j.hasJob ? 'Open the job in this folder' : j.pics.length ? `Start a job from ${j.pics.length} photo${j.pics.length > 1 ? 's' : ''} here` : `Lay out ${n3 > 1 ? `these ${n3} 3D files together` : 'this 3D file'} and design around ${n3 > 1 ? 'them' : 'it'} ▸`;
+    b.classList.toggle('lead', !j.hasJob && !j.pics.length); // clicking a file in the list opens that one alone: this is the way in to several at once
     b.hidden = false;
   } catch {}
 }

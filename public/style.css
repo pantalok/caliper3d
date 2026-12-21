@@ -658,3 +658,5 @@ body.asm #tools2d, body.asm #strip, body.asm #partbar, body.asm #hint, body.asm 
 .sl-foot { flex: none; height: 18px; line-height: 18px; padding: 0 10px 4px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.lay #app { grid-template-columns: 264px minmax(0, 1fr) 0; }
 body.lay #right { display: none; }
+#job-start { height: auto; min-height: 28px; white-space: normal; line-height: 1.25; padding: 5px 8px; }
+#job-start.lead { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
