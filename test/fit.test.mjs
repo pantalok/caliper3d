@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildTopology } from '../public/js/analysis.js';
-import { makeBody, poseMatrix, collide, clearance, gaps, slice, outlines, cutArea } from '../public/js/fit.js';
+import { makeBody, poseMatrix, poseFrom, collide, clearance, gaps, slice, outlines, cutArea } from '../public/js/fit.js';
 import { plateWithHole } from '../scripts/make-sample.mjs';
 import { block, tray } from './shapes.mjs';
 
@@ -21,6 +21,18 @@ for (const [name, pos, vol] of [['block', block([0, 0, 0], [10, 20, 30]), 6000],
 {
   const p = new THREE.Vector3(1, 0, 0).applyMatrix4(poseMatrix({ pos: [10, 20, 30], rot: [0, 90, 90] }));
   near(p.x, 10, 1e-9, 'pose x'); near(p.y, 20, 1e-9, 'pose y'); near(p.z, 29, 1e-9, 'pose z');
+}
+
+// a pose read back from its matrix places every point the same, also after a quarter turn about a point
+for (const pose of [{ pos: [10, 20, 30], rot: [0, 90, 90] }, { pos: [-3.5, 0, 7], rot: [90, 0, 0] }, { pos: [1, 2, 3], rot: [30, -45, 120] }, { pos: [0, 0, 0], rot: [180, 90, -90] }]) {
+  const turn = new THREE.Matrix4().makeTranslation(5, 6, 7).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)).multiply(new THREE.Matrix4().makeTranslation(-5, -6, -7));
+  for (const m of [poseMatrix(pose), turn.clone().multiply(poseMatrix(pose))]) {
+    const back = poseMatrix(poseFrom(m));
+    for (const v of [[1, 0, 0], [0, 1, 0], [3, -2, 5]]) {
+      const a = new THREE.Vector3(...v).applyMatrix4(m), b = new THREE.Vector3(...v).applyMatrix4(back);
+      near(a.distanceTo(b), 0, 2e-3, `pose round trip ${JSON.stringify(pose)}`);
+    }
+  }
 }
 
 const cube = makeBody(block([0, 0, 0], [10, 10, 10]));
@@ -59,6 +71,18 @@ for (const [name, m] of [['stacked', at(0, 0, 10)], ['side by side', at(10, 0, 0
   assert.equal(collide(a, I, b, I).hit, true, 'crossed bars: collision');
   assert.equal(collide(a, I, b, at(0, 0, 1.5)).hit, false, 'bars stacked crosswise: no collision');
   assert.equal(collide(a, I, b, at(0, 0, 0), ).hit, collide(b, I, a, I).hit, 'crossed bars: same either way round');
+}
+
+// room below a part is found also where no corner of it looks at the other part
+{
+  const slab = makeBody(block([0, 0, 0], [40, 40, 3])), post = makeBody(block([18, 18, 0], [22, 22, 6]));
+  near(gaps(slab, at(0, 0, 10), post, I)['-z'], 4, 1e-5, 'slab above a post under its middle');
+  near(gaps(post, I, slab, at(0, 0, 10))['+z'], 4, 1e-5, 'post under a slab');
+  near(gaps(slab, at(0.3, 0.7, 6), post, I)['-z'], 0, 1e-5, 'slab resting on the post reads no room below');
+  near(gaps(makeBody(block([0, 0, 0], [25, 25, 8])), at(-8, -17, 4.8), makeBody(block([0, 0, 1.6], [18, 18, 4.8])), at(-5, -9, 0))['-z'], 0, 1e-5, 'resting, with sizes that do not round evenly');
+  assert.equal(gaps(slab, at(0.3, 0.7, 6), post, I)['-x'], null, 'slab resting on the post: nothing beside it');
+  const a = makeBody(block([-10, -1, -1], [10, 1, 1])), b = makeBody(block([-1, -10, -0.5], [1, 10, 0.5]));
+  near(gaps(a, at(0, 0, 5), b, I)['-z'], 3.5, 1e-5, 'bar above a bar lying crosswise');
 }
 
 // a small part buried in solid material

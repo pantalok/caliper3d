@@ -79,7 +79,7 @@
   <aside id="left">
     <section id="job" class="only-job">
       <h2><span id="job-title">Job</span><span class="h-actions"><span id="job-saved" class="muted"></span><button id="job-close" title="Leave the job and go back to the file list. The job is saved in its folder">Files</button></span></h2>
-      <div class="seg wide" id="job-view" role="tablist" aria-label="Job view"><button data-v="notes" title="Write what you want made and anything the photos do not say">Notes</button><button data-v="photos" class="on" title="Box the parts on the photos and type their sizes">Photos</button><button data-v="assembly" title="Show what to make and how the pieces connect">Assembly</button><button data-v="chat" title="Ask Claude what is missing or unclear in this job">Chat</button></div>
+      <div class="seg wide" id="job-view" role="tablist" aria-label="Job view"><button data-v="notes" title="Write what you want made and anything the photos do not say">Notes</button><button data-v="photos" class="on" title="Box the parts on the photos and type their sizes">Photos</button><button data-v="assembly" title="Show what to make and how the pieces connect">Assembly</button><button data-v="layout" title="Lay out the 3D files of the real parts and see how the parts being designed fit around them">3D</button><button data-v="chat" title="Ask Claude what is missing or unclear in this job">Chat</button></div>
       <button id="job-all" class="mini wide" title="Open Notes, Assembly and Chat as windows over the photo, or put them back into the tabs">⧉ Show all at once</button>
       <h2>Parts in the photos</h2>
       <ul id="parts"></ul>
@@ -184,6 +184,39 @@
         </form>
         <div class="row foot"><span id="chat-who" class="muted"></span></div>
         <div class="row foot"><label class="pick" title="Which Claude model answers. Default is the one your Claude Code uses.">Model <select id="chat-model"><option value="">Default</option><option value="fable">Fable</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></label><label class="pick" title="What the chat may do. Editing: it can rewrite your Notes (with undo) and write files into the design folder inside this job's folder. Build CAD files: it writes an OpenSCAD design there and turns it into an STL for your slicer, with a built-in engine that cannot reach your files or the network. It can never change your photos or run programs of its own.">Can <select id="chat-can"><option value="read">Read only</option><option value="edit">Edit notes and folder</option><option value="cad">Edit + build CAD files</option><option value="web">Edit + search the web</option><option value="make">Edit + web + build CAD files</option></select></label><span class="spacer"></span><button id="chat-new" class="mini" type="button" hidden title="Clear this conversation and start again">New chat</button></div>
+      </div>
+    </div>
+    <div id="lay" class="only-job" hidden>
+      <div id="lay-side">
+        <button id="lay-add" class="primary wide" title="Add the 3D file of a real part: STL or STEP. It is copied into this job's folder">+ Add a 3D part…</button>
+        <input id="lay-file" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep" multiple hidden>
+        <h3>Parts you have <span id="lay-nhave" class="muted"></span></h3>
+        <ul id="lay-have" class="lay-list"></ul>
+        <h3>Parts to make <span id="lay-nmake" class="muted"></span></h3>
+        <ul id="lay-make" class="lay-list"></ul>
+        <div id="lay-found-box" hidden>
+          <h3 title="3D files that are in this job's folder but not in the layout">Also in this folder</h3>
+          <ul id="lay-found" class="lay-list"></ul>
+        </div>
+        <div id="lay-sel" hidden></div>
+      </div>
+      <div id="lay-view">
+        <canvas id="lay-gl"></canvas>
+        <div id="lay-tip" hidden></div>
+        <div id="lay-bar" class="floatbar" role="toolbar" aria-label="View">
+          <button data-look="iso" title="Bring everything into view">Fit</button>
+          <span class="sep"></span>
+          <button data-look="top" title="Look straight down">Top</button><button data-look="front" title="Look from the front">Front</button><button data-look="right" title="Look from the right">Right</button>
+          <span class="sep"></span>
+          <button id="lay-all" title="Show every part again, solid">Show all</button>
+          <span class="sep"></span>
+          <button id="lay-undo" title="Undo the last change to the layout (⌘Z / Ctrl+Z)" disabled>↶ Undo</button><button id="lay-redo" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>↷ Redo</button>
+          <span class="sep"></span>
+          <button id="lay-snap" class="toggle on" title="Dragged parts land on whole millimetres. Hold Alt while dragging to place freely">Snap 1 mm</button>
+        </div>
+        <div id="lay-fit" hidden></div>
+        <div id="lay-hint" hidden></div>
+        <div id="lay-empty" class="empty"><div class="empty-card"><strong>Build around the parts you have</strong><span>1. Drop the 3D files of the real parts here (STL or STEP): a board, an antenna, a battery.</span><span>2. Put them where they should sit.</span><span>3. Ask the chat for the box or mount that fits them, and see it here.</span></div></div>
       </div>
     </div>
     <div id="partbar" class="only-job" role="toolbar" aria-label="Parts: pick one, then drag a box around it in the photo"></div>

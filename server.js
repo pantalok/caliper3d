@@ -2,7 +2,8 @@
 // Caliper3D: tiny local server. No dependencies beyond Node itself.
 //   node server.js [file-or-folder] [--port 8377] [--no-open]
 // It only listens on 127.0.0.1 and only hands out 3D model files and pictures.
-// The only things it writes are a job file and its hand-off package, inside the picture folder you opened as a job.
+// The only things it writes are a job file, its hand-off package and the 3D parts you add to its layout (in "components"),
+// all inside the folder you opened as a job.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +16,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const MODEL_EXT = new Set(['.stl', '.step', '.stp', '.iges', '.igs', '.brep', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.heic', '.heif']);
 const HEIC = new Set(['.heic', '.heif']);
 const PIC_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.heic', '.heif']);
+const SHAPE_EXT = new Set(['.stl', '.step', '.stp', '.iges', '.igs', '.brep']);
 const JOB_FILE = 'caliper-job.json';
 const CACHE = path.join(os.tmpdir(), 'caliper3d-cache');
 const MIME = {
@@ -308,23 +310,25 @@ function chatRoute(req, res, url) {
   });
 }
 
-const SAVE_NAME = /^(caliper-job\.json|[\w-]{1,80}-cad-package\.zip)$/;
+const SAVE_NAME = /^(caliper-job\.json|[\w-]{1,80}-cad-package\.zip|components\/[\w][\w .-]{0,80}\.stl)$/;
 
-/** Pictures in a folder and in the folders inside it (two levels down), as paths from that folder. */
+/** Pictures and 3D model files in a folder and in the folders inside it (two levels down), as paths from that folder. */
 function listPics(dirArg) {
   const dir = expand(dirArg);
-  const out = [];
+  const out = [], models = [];
   const walk = (rel, depth) => {
     for (const d of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
       if (d.name.startsWith('.') || d.name === 'node_modules') continue;
       const r = rel ? `${rel}/${d.name}` : d.name;
       if (d.isDirectory()) { if (depth < 2) walk(r, depth + 1); }
       else if (d.isFile() && PIC_EXT.has(path.extname(d.name).toLowerCase())) out.push(r);
+      else if (d.isFile() && SHAPE_EXT.has(path.extname(d.name).toLowerCase())) models.push(r);
     }
   };
   walk('', 0);
   out.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  return { dir, pics: out.slice(0, 500), hasJob: fs.existsSync(path.join(dir, JOB_FILE)) };
+  models.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return { dir, pics: out.slice(0, 500), models: models.slice(0, 200), hasJob: fs.existsSync(path.join(dir, JOB_FILE)) };
 }
 
 function sendFile(res, file, extraHeaders = {}) {

@@ -5,13 +5,14 @@
 import { state as pic, hooks, openImage, setTool, setMode, rotate, uncrop, renderSaved, changed as picChanged, is2D, remove as picRemove, toScreen, amend, splitSize } from './image2d.js';
 import { showBrief } from './brief.js';
 import { init as initAssist, reset as resetAssist, renderNotes, renderChat } from './assist.js';
+import { init as initLayout, reset as resetLayout, render as renderLayout } from './layout.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const COLORS = ['#4cc9f0', '#7ee081', '#ff5d73', '#b197fc', '#ffa94d', '#f783ac', '#63e6be', '#ffd43b'];
 const FITS = { over: 'slides over the outside of', into: 'plugs into the inside of', onto: 'clamps or butts onto' };
 
-let job = null, dir = null, files = [], current = null, active = null, offered = null;
+let job = null, dir = null, files = [], models = [], current = null, active = null, offered = null;
 let uid = () => Math.random().toString(36).slice(2, 8);
 
 function toast(msg, ok = false) {
@@ -71,9 +72,10 @@ export async function offer(folder) {
   try {
     const r = await fetch(`api/pics?dir=${encodeURIComponent(folder)}`);
     const j = await r.json();
-    if (!r.ok || (!j.pics.length && !j.hasJob)) return;
+    const n3 = j.models?.length || 0;
+    if (!r.ok || (!j.pics.length && !n3 && !j.hasJob)) return;
     offered = j;
-    b.textContent = j.hasJob ? 'Open the job in this folder' : `Start a job from ${j.pics.length} photo${j.pics.length > 1 ? 's' : ''} here`;
+    b.textContent = j.hasJob ? 'Open the job in this folder' : j.pics.length ? `Start a job from ${j.pics.length} photo${j.pics.length > 1 ? 's' : ''} here` : `Start a job from ${n3} 3D file${n3 > 1 ? 's' : ''} here`;
     b.hidden = false;
   } catch {}
 }
@@ -87,11 +89,13 @@ export async function open(folder) {
     if (!b.ok) throw new Error(saved.error);
     dir = pics.dir;
     files = pics.pics;
+    models = pics.models || [];
     job = saved.job || { version: 1, name: dir.split(/[\\/]/).filter(Boolean).pop() || 'job', goal: '', printer: '', cad: 'cadquery', parts: [], photos: {} };
     job.parts ||= [];
     job.photos ||= {};
     job.pieces ||= [];
     job.joints ||= [];
+    job.scene ||= { items: [] };
     giveColors();
     // sizes typed as "inner 53.9mm" before the tool understood that order: split them into name and value now
     for (const p of job.parts) for (const d of p.dims) {
@@ -113,10 +117,11 @@ export async function open(folder) {
   setMode('2d');
   history.replaceState(null, '', `?job=${encodeURIComponent(dir)}`);
   resetAssist();
+  resetLayout();
   $('#job-title').textContent = job.name;
   // the goal used to be a small box in the side panel: it now lives at the top of the notes
   if (job.goal?.trim()) { job.notes = [job.goal.trim(), job.notes || ''].filter((x) => x.trim()).join('\n\n'); job.goal = ''; moved = true; }
-  setView(job.notes?.trim() ? 'photos' : 'notes');
+  setView(!files.length ? 'layout' : job.notes?.trim() ? 'photos' : 'notes'); // a job of 3D files only starts in the layout
   $('#job-saved').textContent = saved.job ? 'saved' : '';
   renderAll();
   const first = files.find((f) => f === job.last) || files[0];
@@ -128,9 +133,10 @@ async function close() {
   await flush();
   job = null;
   document.body.classList.remove('has-job', 'asm');
-  for (const id of ['#asm', '#notes', '#chat']) $(id).hidden = true;
+  for (const id of ['#asm', '#notes', '#chat', '#lay']) $(id).hidden = true;
   view = 'photos';
   resetAssist();
+  resetLayout();
   history.replaceState(null, '', location.pathname);
   pic.store = null;
   window.dispatchEvent(new Event('resize'));
@@ -475,9 +481,10 @@ export function preview(j) {
 }
 const nodeOf = (id) => part(id) || job.pieces.find((x) => x.id === id);
 const nodeName = (id) => { const n = nodeOf(id); return (n?.name || '').trim() || (part(id) ? 'Unnamed part' : 'New piece'); };
-let view = 'photos'; // photos | assembly | notes | chat
+let view = 'photos'; // photos | assembly | notes | layout | chat
 // Assembly, Notes and Chat can each leave the tabs and float as a window over the photo.
-const PANELS = { assembly: '#asm', notes: '#notes', chat: '#chat' };
+const PANELS = { assembly: '#asm', notes: '#notes', chat: '#chat', layout: '#lay' };
+const TITLES = { layout: '3D layout' };
 let floats = {}; // view -> { x, y, w, h } in page pixels
 try { floats = JSON.parse(localStorage.getItem('caliper-floats')) || {}; } catch { /* first run */ }
 for (const k of Object.keys(floats)) if (!PANELS[k]) delete floats[k];
@@ -520,7 +527,7 @@ function setFloat(v, on, box) {
 }
 for (const [v, sel] of Object.entries(PANELS)) {
   const el = $(sel);
-  el.insertAdjacentHTML('afterbegin', `<div class="fbar"><span class="ftitle">${v[0].toUpperCase() + v.slice(1)}</span><button class="mini fbtn" type="button"></button></div><div class="fgrip"></div>`);
+  el.insertAdjacentHTML('afterbegin', `<div class="fbar"><span class="ftitle">${TITLES[v] || v[0].toUpperCase() + v.slice(1)}</span><button class="mini fbtn" type="button"></button></div><div class="fgrip"></div>`);
   el.querySelector('.fbtn').addEventListener('click', () => setFloat(v, !(v in floats)));
   el.addEventListener('pointerdown', () => { if (v in floats) front(v); }, true);
   const drag = (handle, move) => handle.addEventListener('pointerdown', (e) => {
@@ -540,7 +547,7 @@ for (const [v, sel] of Object.entries(PANELS)) {
 }
 $('#job-all').addEventListener('click', () => {
   if (Object.keys(floats).length) floats = {};
-  else for (const v of Object.keys(PANELS)) { floats[v] = tile(v); front(v); }
+  else for (const v of ['assembly', 'notes', 'chat']) { floats[v] = tile(v); front(v); } // the 3D layout needs the room: it floats only when asked
   keepFloats();
   setView(view in floats ? 'photos' : view);
 });
@@ -557,6 +564,7 @@ function setView(v) {
   if (shown('assembly')) renderAsm();
   if (shown('notes')) renderNotes();
   if (shown('chat')) renderChat();
+  if (shown('layout')) renderLayout();
   if (v === 'notes' && was !== v) $('#notes-ed').focus();
   else if (v === 'chat' && was !== v) $('#chat-input').focus();
   if (v === 'photos') window.dispatchEvent(new Event('resize'));
@@ -1048,6 +1056,12 @@ async function build() {
 $('#job-build').addEventListener('click', build);
 
 initAssist({ job: () => job, dir: () => dir, dirty, pack, toast });
+initLayout({
+  job: () => job, dir: () => dir, dirty, toast, busy,
+  /** 3D files in the job folder as they are now (the chat may have built new ones). */
+  refresh: async () => { const j = await (await fetch(`api/pics?dir=${encodeURIComponent(dir)}`)).json(); return (models = j.models || []); },
+  measure: (path) => document.dispatchEvent(new CustomEvent('caliper-open-model', { detail: { path } })),
+});
 
 /** For the console and automated checks. */
 export const api = { open, close, show, build, flush, get job() { return job; }, get files() { return files; }, get current() { return current; } };

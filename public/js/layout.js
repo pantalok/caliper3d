@@ -1,0 +1,717 @@
+// The 3D layout of a job: the real parts you have (as STL or STEP files) and the parts being designed around them,
+// all in one space measured in millimetres with Z up and the floor at Z = 0.
+// Each part keeps a pose ({ pos, rot } as in fit.js), so the chat and the fit checks see exactly what is on screen.
+// Saved in the job as job.scene.items; added files are copied into the job's "components" folder as STL.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { buildTopology } from './analysis.js';
+import { poseMatrix, poseFrom, makeBody, collide, gaps } from './fit.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const HAVE = ['#8fb4d9', '#7ee081', '#b197fc', '#63e6be', '#f783ac', '#4cc9f0', '#ffd43b', '#c0a080'], MAKE = ['#ffb224', '#ff8f3d', '#ffd166', '#f4a259'];
+const UNIT = { mm: 1, cm: 10, m: 1000, in: 25.4 };
+const CAD = { step: 'step', stp: 'step', iges: 'iges', igs: 'iges', brep: 'brep' };
+const ext = (name) => name.toLowerCase().split('.').pop();
+const ICON = {
+  eye: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/></svg>',
+  off: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/><path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.5"/></svg>',
+  ghost: '<svg viewBox="0 0 16 16" width="14" height="14"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 1.8"/></svg>',
+};
+
+let host = null; // { job(), dir(), dirty(), toast(msg, ok), busy(text), models(), refresh(), measure(path) } given by job.js
+let gl = null; // renderer, scene, camera and controls, made the first time the layout is shown
+const things = new Map(); // item id -> { item, geometry, body, group, mesh, edges, size }
+let selected = null, solo = null, found = [];
+let active = false; // the last click was in the layout, so its keys (arrows, undo, delete) belong to it
+let snapOn = true;
+const SNAP = 1; // mm
+const broken = new Map(); // item id -> why its file could not be read
+
+const items = () => { const j = host.job(); j.scene ||= { items: [] }; j.scene.items ||= []; return j.scene.items; };
+const item = (id) => items().find((i) => i.id === id);
+const uid = () => Math.random().toString(36).slice(2, 8);
+const shownNow = (it) => (solo ? it.id === solo : !it.hidden);
+const mm = (v) => String(Math.round(v * 10) / 10);
+
+// ------------------------------------------------------------------ scene
+function setup() {
+  if (gl) return;
+  const canvas = $('#lay-gl'), view = $('#lay-view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 20000);
+  camera.up.set(0, 0, 1);
+  camera.position.set(140, -180, 120);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x5a6272, 1.9);
+  hemi.position.set(0, 0, 1);
+  const key = new THREE.DirectionalLight(0xffffff, 2.2);
+  scene.add(hemi, key, key.target);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = false;
+  controls.zoomToCursor = true;
+  controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+  controls.addEventListener('change', draw);
+  const axes = new THREE.AxesHelper(12);
+  axes.material.depthTest = false;
+  axes.renderOrder = 5;
+  scene.add(axes);
+  gl = { renderer, scene, camera, controls, key, grid: null, dirty: false, W: 1, H: 1 };
+  new ResizeObserver(resize).observe(view);
+
+  // A click picks the part under the pointer. Dragging the picked part moves it; dragging anything else turns the view,
+  // so a box around everything never gets in the way of looking around.
+  let down = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    down = { x: e.clientX, y: e.clientY };
+    if (e.button) return;
+    const hit = hitAt(e.clientX, e.clientY), it = hit && item(hit.id);
+    if (!it || it.id !== selected || it.lock) return;
+    controls.enabled = false;
+    canvas.setPointerCapture(e.pointerId);
+    drag = { it, from: [...it.pos], point: hit.point.clone(), lift: e.shiftKey, min: boxOf(things.get(it.id)).min.clone(), moved: false };
+    hint('');
+  }, true);
+  canvas.addEventListener('pointermove', (e) => {
+    if (drag) return dragTo(e);
+    if (e.buttons) return hint('');
+    const hit = hitAt(e.clientX, e.clientY), it = hit && item(hit.id);
+    canvas.style.cursor = it && it.id === selected && !it.lock ? 'move' : '';
+    hint(it ? (it.id === selected ? (it.lock ? `${it.name} (locked)` : '') : it.name) : '', e);
+  });
+  const up = (e) => {
+    if (drag) {
+      const d = drag;
+      drag = null;
+      controls.enabled = true;
+      if (d.moved) { commit(); detail(); }
+      return;
+    }
+    if (!down || e.type !== 'pointerup' || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button) return;
+    select(hitAt(e.clientX, e.clientY)?.id);
+  };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerleave', () => hint(''));
+  gl.marks = new THREE.Group();
+  scene.add(gl.marks);
+}
+let drag = null;
+const plane = new THREE.Plane(), spot = new THREE.Vector3();
+/** Move the picked part with the pointer: across the floor, or straight up and down with Shift held. */
+function dragTo(e) {
+  aim(e.clientX, e.clientY);
+  const d = drag, delta = new THREE.Vector3();
+  if (d.lift) {
+    const n = gl.camera.getWorldDirection(new THREE.Vector3()).setZ(0);
+    if (n.lengthSq() < 1e-6) return; // looking straight down: there is no up on screen
+    plane.setFromNormalAndCoplanarPoint(n.normalize(), d.point);
+    if (!ray.ray.intersectPlane(plane, spot)) return;
+    delta.z = spot.z - d.point.z;
+  } else {
+    plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1), d.point);
+    if (!ray.ray.intersectPlane(plane, spot)) return;
+    delta.set(spot.x - d.point.x, spot.y - d.point.y, 0);
+  }
+  // snapping works on the part's lowest corner, so parts line up on the same millimetres whatever their own zero is
+  if (snapOn && !e.altKey) for (const k of d.lift ? ['z'] : ['x', 'y']) delta[k] = Math.round((d.min[k] + delta[k]) / SNAP) * SNAP - d.min[k];
+  d.it.pos = [d.from[0] + delta.x, d.from[1] + delta.y, d.from[2] + delta.z].map((v) => Math.round(v * 1e3) / 1e3);
+  d.moved = true;
+  apply();
+  live();
+  if (!slowFit) queueFit();
+}
+function resize() {
+  if (!gl) return;
+  const view = $('#lay-view'), W = view.clientWidth, H = view.clientHeight;
+  if (!W || !H) return;
+  gl.W = W; gl.H = H;
+  gl.renderer.setSize(W, H, false);
+  gl.camera.aspect = W / H;
+  gl.camera.updateProjectionMatrix();
+  draw();
+}
+function draw() {
+  if (!gl || gl.dirty) return;
+  gl.dirty = true;
+  requestAnimationFrame(() => {
+    gl.dirty = false;
+    const { camera, controls, key } = gl, d = camera.position.distanceTo(controls.target) || 1;
+    const r = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), u = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    key.position.copy(camera.position).addScaledVector(r, -0.35 * d).addScaledVector(u, 0.45 * d);
+    key.target.position.copy(controls.target);
+    gl.renderer.render(gl.scene, camera);
+  });
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function aim(x, y) {
+  const r = $('#lay-gl').getBoundingClientRect();
+  ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, gl.camera);
+}
+/** The part under the pointer and the point on it: { id, point }, or null. */
+function hitAt(x, y) {
+  aim(x, y);
+  ray.firstHitOnly = true;
+  const hit = ray.intersectObjects([...things.values()].filter((t) => t.group.visible).map((t) => t.mesh), false)[0];
+  return hit ? { id: hit.object.userData.id, point: hit.point } : null;
+}
+function hint(text, e) {
+  const el = $('#lay-tip');
+  el.hidden = !text;
+  if (!text) return;
+  const r = $('#lay-view').getBoundingClientRect();
+  el.textContent = text;
+  el.style.left = `${e.clientX - r.left + 14}px`;
+  el.style.top = `${e.clientY - r.top + 14}px`;
+}
+
+/** The space a part takes up in the layout. */
+function boxOf(t) {
+  return t.geometry.boundingBox.clone().applyMatrix4(poseMatrix(t.item));
+}
+function allBox(only = (t) => t.group.visible) {
+  const box = new THREE.Box3();
+  for (const t of things.values()) if (only(t)) box.union(boxOf(t));
+  return box;
+}
+/** Floor grid in 10 mm squares, big enough for everything on it. */
+function floor() {
+  const box = allBox(() => true), size = box.isEmpty() ? 100 : Math.max(Math.abs(box.min.x), Math.abs(box.max.x), Math.abs(box.min.y), Math.abs(box.max.y));
+  const half = Math.max(100, Math.ceil((size * 1.4) / 50) * 50);
+  if (gl.grid?.userData.half === half) return;
+  if (gl.grid) { gl.scene.remove(gl.grid); gl.grid.geometry.dispose(); gl.grid.material.dispose(); }
+  const g = new THREE.GridHelper(half * 2, (half * 2) / 10, 0x5b6676, 0x333b47);
+  g.rotation.x = Math.PI / 2;
+  g.position.z = -0.02;
+  g.material.transparent = true;
+  g.material.opacity = 0.6;
+  g.material.depthWrite = false;
+  g.userData.half = half;
+  gl.scene.add(g);
+  gl.grid = g;
+}
+const VIEWS = { iso: [1, -1.3, 0.9], top: [0, -0.001, 1], front: [0, -1, 0], right: [1, 0, 0] };
+function look(name = 'iso') {
+  if (!gl) return;
+  let box = allBox();
+  if (box.isEmpty()) box = new THREE.Box3(new THREE.Vector3(-40, -40, 0), new THREE.Vector3(40, 40, 30));
+  const s = box.getBoundingSphere(new THREE.Sphere()), { camera, controls } = gl;
+  const fov = (camera.fov * Math.PI) / 180, fit = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * camera.aspect));
+  const dir = new THREE.Vector3(...VIEWS[name]).normalize(), p = new THREE.Vector3();
+  let dist = (Math.max(s.radius, 5) / Math.sin(fit / 2)) * 1.08;
+  controls.target.copy(s.center);
+  // the ball around everything is a loose fit for flat layouts: step in until the corners fill most of the view
+  for (let pass = 0; pass < 4; pass++) {
+    camera.position.copy(s.center).addScaledVector(dir, dist);
+    camera.near = dist / 200;
+    camera.far = dist * 40;
+    camera.updateProjectionMatrix();
+    camera.lookAt(s.center);
+    camera.updateMatrixWorld();
+    let reach = 0;
+    for (let i = 0; i < 8; i++) {
+      p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera);
+      reach = Math.max(reach, Math.abs(p.x), Math.abs(p.y));
+    }
+    if (!(reach > 0.01)) break;
+    dist *= Math.max(reach / 0.78, 0.3);
+  }
+  camera.position.copy(s.center).addScaledVector(dir, dist);
+  camera.near = dist / 200;
+  camera.far = dist * 40;
+  camera.updateProjectionMatrix();
+  controls.update();
+  draw();
+}
+
+// ------------------------------------------------------------------ parts
+let cadWorker = null, cadSeq = 0;
+function cadRead(kind, buffer) {
+  cadWorker ??= new Worker(new URL('./cad-worker.js', import.meta.url));
+  const id = `lay${++cadSeq}`;
+  return new Promise((resolve, reject) => {
+    const on = (e) => {
+      if (e.data.id !== id) return;
+      cadWorker.removeEventListener('message', on);
+      e.data.error ? reject(new Error(e.data.error)) : resolve(e.data);
+    };
+    cadWorker.addEventListener('message', on);
+    cadWorker.postMessage({ id, kind, buffer }, [buffer]);
+  });
+}
+/** Triangles of an STL, STEP, IGES or BREP file: { positions, normals, index }. */
+async function readShape(name, buffer) {
+  const e = ext(name);
+  if (e === 'stl') {
+    const g = new STLLoader().parse(buffer);
+    return { positions: g.attributes.position.array, normals: g.attributes.normal?.array ?? null, index: null };
+  }
+  if (CAD[e]) return cadRead(CAD[e], buffer);
+  throw new Error(`.${e} files cannot be used as a 3D part. Use STL or STEP.`);
+}
+/** A binary STL of a triangle mesh: how every added part is kept in the job, whatever format it came in. */
+function toSTL(positions, index) {
+  const n = (index ? index.length : positions.length / 3) / 3, buf = new ArrayBuffer(84 + n * 50), v = new DataView(buf);
+  v.setUint32(80, n, true);
+  for (let t = 0, o = 84; t < n; t++, o += 50) {
+    const p = [0, 1, 2].map((k) => { const i = (index ? index[3 * t + k] : 3 * t + k) * 3; return [positions[i], positions[i + 1], positions[i + 2]]; });
+    const a = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], b = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+    const nx = a[1] * b[2] - a[2] * b[1], ny = a[2] * b[0] - a[0] * b[2], nz = a[0] * b[1] - a[1] * b[0], l = Math.hypot(nx, ny, nz) || 1;
+    [nx / l, ny / l, nz / l, ...p[0], ...p[1], ...p[2]].forEach((x, i) => v.setFloat32(o + i * 4, x, true));
+  }
+  return buf;
+}
+
+function drop(id) {
+  const t = things.get(id);
+  if (!t) return;
+  gl?.scene.remove(t.group);
+  t.geometry.disposeBoundsTree?.();
+  t.geometry.dispose();
+  t.mesh.material.dispose();
+  t.edges?.geometry.dispose();
+  t.edges?.material.dispose();
+  things.delete(id);
+}
+async function load(it) {
+  const r = await fetch(`api/file?path=${encodeURIComponent(`${host.dir()}/${it.file}`)}`);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  const data = await readShape(it.file, await r.arrayBuffer());
+  if (!data.positions || data.positions.length < 9) throw new Error('this file has no shape in it');
+  if (!item(it.id)) return; // removed while it was loading
+  const k = UNIT[it.unit] || 1, positions = k === 1 ? data.positions : data.positions.map((x) => x * k);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  if (data.index) geometry.setIndex(new THREE.BufferAttribute(data.index, 1));
+  if (data.normals) geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  else geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  const body = makeBody(geometry);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  mesh.userData.id = it.id;
+  const group = new THREE.Group();
+  group.matrixAutoUpdate = false;
+  group.add(mesh);
+  let edges = null;
+  if (positions.length / 9 < 600000) {
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', new THREE.BufferAttribute(buildTopology(positions, data.index).edgeLines, 3));
+    edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ transparent: true }));
+    group.add(edges);
+  }
+  drop(it.id);
+  things.set(it.id, { item: it, loaded: `${it.file}|${it.unit}`, geometry, body, group, mesh, edges, size: geometry.boundingBox.getSize(new THREE.Vector3()) });
+  gl.scene.add(group);
+}
+/** A new part goes on the floor, to the right of what is already there, so nothing lands inside something else. */
+function settle(it) {
+  const t = things.get(it.id), b = t.geometry.boundingBox, others = allBox((o) => o !== t);
+  const x = others.isEmpty() ? -(b.min.x + b.max.x) / 2 : others.max.x + 10 - b.min.x;
+  it.pos = [x, -(b.min.y + b.max.y) / 2, -b.min.z].map((v) => Math.round(v * 100) / 100);
+  it.rot = [0, 0, 0];
+}
+/** Put each part where and how its item says: place, colour, hidden, see-through, picked. */
+function apply() {
+  if (!gl) return;
+  const bad = new Set(clashes.flatMap((c) => [c.a, c.b]));
+  for (const t of things.values()) {
+    const it = t.item, on = it.id === selected, hit = bad.has(it.id), m = t.mesh.material;
+    t.group.matrix.copy(poseMatrix(it));
+    t.group.matrixWorldNeedsUpdate = true;
+    t.group.visible = shownNow(it);
+    m.color.set(it.color);
+    m.emissive.set(hit ? 0x6a0f16 : on ? 0x2a1c00 : 0x000000);
+    m.transparent = !!it.ghost;
+    m.opacity = it.ghost ? 0.28 : 1;
+    m.depthWrite = !it.ghost;
+    m.needsUpdate = true;
+    if (t.edges) { t.edges.material.color.set(hit ? 0xff4d5e : on ? 0xffb224 : 0x0b0d11); t.edges.material.opacity = on || hit ? 1 : it.ghost ? 0.45 : 0.7; }
+  }
+  floor();
+  draw();
+}
+
+let syncing = null;
+/** Bring the scene in line with the job: load what is missing, drop what was removed. */
+function sync() {
+  return (syncing = (syncing || Promise.resolve()).then(async () => {
+    for (const [id, t] of [...things]) {
+      const it = item(id);
+      if (!it || t.loaded !== `${it.file}|${it.unit}`) drop(id);
+      else t.item = it; // after an undo the job holds fresh copies of the items
+    }
+    const missing = items().filter((it) => !things.has(it.id) && !broken.has(it.id));
+    for (const it of missing) {
+      host.busy(`Reading ${it.name}…`);
+      try {
+        await load(it);
+        if (!it.pos) settle(it);
+      } catch (e) {
+        broken.set(it.id, String(e.message || e));
+      }
+    }
+    host.busy(false);
+    commit();
+    apply();
+    list();
+    detail();
+    queueFit(true);
+    if (missing.length) look();
+  }));
+}
+
+function select(id) {
+  selected = id && item(id) ? id : null;
+  apply();
+  list();
+  detail();
+  queueFit(true);
+}
+
+// ------------------------------------------------------------------- undo
+// Every change to the layout is one step: a move, a turn, a rename, a part added or removed.
+let undo = [], redo = [], last = '[]';
+/** Call after any change: saves the job and remembers the step. */
+function commit() {
+  const now = JSON.stringify(items());
+  if (now === last) return;
+  undo.push(last);
+  if (undo.length > 200) undo.shift();
+  redo = [];
+  last = now;
+  host.dirty();
+  steps();
+}
+function restore(json) {
+  host.job().scene.items = JSON.parse(json);
+  last = json;
+  if (!item(selected)) selected = null;
+  if (!item(solo)) solo = null;
+  host.dirty();
+  steps();
+  sync();
+}
+const stepBack = () => { if (undo.length) { redo.push(last); restore(undo.pop()); } };
+const stepOn = () => { if (redo.length) { undo.push(last); restore(redo.pop()); } };
+function steps() {
+  $('#lay-undo').disabled = !undo.length;
+  $('#lay-redo').disabled = !redo.length;
+}
+
+// ------------------------------------------------------------- moving parts
+const thing = () => things.get(selected);
+/** Turn the picked part a quarter about a layout axis, on the spot (about the middle of the space it takes up). */
+function turn(axis, sign = 1) {
+  const t = thing();
+  if (!t || t.item.lock) return;
+  const c = boxOf(t).getCenter(new THREE.Vector3()), r = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3().setComponent(axis, 1), (sign * Math.PI) / 2);
+  const m = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(r).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)).multiply(poseMatrix(t.item));
+  const low = boxOf(t).min.z;
+  Object.assign(t.item, poseFrom(m));
+  t.item.pos[2] = Math.round((t.item.pos[2] + low - boxOf(t).min.z) * 1e3) / 1e3; // what stood on something still stands at that height
+  changed();
+}
+function nudge(dx, dy, dz) {
+  const t = thing();
+  if (!t || t.item.lock) return;
+  t.item.pos = [t.item.pos[0] + dx, t.item.pos[1] + dy, t.item.pos[2] + dz].map((v) => Math.round(v * 1e3) / 1e3);
+  changed();
+}
+/** Type where the lowest corner of the part should be. */
+function setCorner(axis, value) {
+  const t = thing();
+  if (!t || !Number.isFinite(value)) return;
+  const d = [0, 0, 0];
+  d[axis] = value - boxOf(t).min.getComponent(axis);
+  nudge(...d);
+}
+/** How far the picked part can go in a direction ('-x' … '+z') before it meets another part, or the floor going down. */
+function roomTo(dir) {
+  const t = thing(), m = poseMatrix(t.item);
+  let d = null;
+  for (const o of things.values()) {
+    if (o === t) continue;
+    const g = gaps(t.body, m, o.body, poseMatrix(o.item))[dir];
+    if (g !== null && (d === null || g < d)) d = g;
+  }
+  if (dir === '-z') { const z = boxOf(t).min.z; if (z >= -1e-6 && (d === null || z < d)) d = Math.max(z, 0); }
+  return d;
+}
+function slide(dir) {
+  const t = thing();
+  if (!t || t.item.lock) return;
+  const d = roomTo(dir);
+  if (d === null) return host.toast(dir === '-z' ? 'It is below the floor already.' : 'There is nothing in that direction to slide against.');
+  if (d < 1e-4) return host.toast('It is already touching there.', true);
+  const k = (dir[0] === '-' ? -1 : 1) * d, i = 'xyz'.indexOf(dir[1]), v = [0, 0, 0];
+  v[i] = k;
+  nudge(...v);
+}
+function changed() {
+  commit();
+  apply();
+  list();
+  live();
+  queueFit(true);
+}
+
+// ---------------------------------------------------------------------- fit
+// After every change: which parts sink into each other, and how much room the picked part has on each side.
+let clashes = [], room = null, fitTimer = 0, slowFit = false;
+function queueFit(now) {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(checkFit, now ? 0 : 90);
+}
+function checkFit() {
+  if (!gl) return;
+  const t0 = performance.now(), all = [...things.values()].map((t) => ({ t, m: poseMatrix(t.item), box: boxOf(t) }));
+  clashes = [];
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i], b = all[j];
+    if (!a.box.intersectsBox(b.box)) continue;
+    const c = collide(a.t.body, a.m, b.t.body, b.m);
+    if (c.hit) clashes.push({ a: a.t.item.id, b: b.t.item.id, depth: c.depth, at: c.at });
+  }
+  room = null;
+  const t = thing();
+  if (t && !drag && all.length > 1 && !clashes.some((c) => c.a === selected || c.b === selected)) {
+    room = {};
+    for (const dir of ['-x', '+x', '-y', '+y', '-z', '+z']) room[dir] = roomTo(dir);
+  }
+  slowFit = performance.now() - t0 > 60; // big parts: check when the drag ends, not during it
+  // a red ball where each pair is deepest into each other
+  for (const o of [...gl.marks.children]) { gl.marks.remove(o); o.geometry.dispose(); o.material.dispose(); }
+  for (const c of clashes) {
+    if (!c.at) continue;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.8, Math.min(3, c.depth)), 16, 12), new THREE.MeshBasicMaterial({ color: 0xff4d5e, depthTest: false, transparent: true, opacity: 0.9 }));
+    ball.position.fromArray(c.at);
+    ball.renderOrder = 6;
+    gl.marks.add(ball);
+  }
+  apply();
+  list();
+  live();
+}
+const nameOf = (id) => item(id)?.name || 'a part';
+function fitChip() {
+  const el = $('#lay-fit'), n = things.size;
+  el.hidden = n < 2;
+  if (n < 2) return;
+  el.className = clashes.length ? 'bad' : 'ok';
+  const c = clashes[0];
+  el.textContent = c ? `⚠ ${nameOf(c.a)} and ${nameOf(c.b)} overlap by ${mm(c.depth)} mm${clashes.length > 1 ? `, and ${clashes.length - 1} more` : ''}` : '✓ No parts overlap';
+}
+const nextColor = (role) => { const pal = role === 'make' ? MAKE : HAVE, used = items().map((i) => i.color); return pal.find((c) => !used.includes(c)) || pal[items().length % pal.length]; };
+const pretty = (file) => file.split('/').pop().replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Part';
+function addItem(file, role) {
+  const it = { id: uid(), name: pretty(file), file, role, color: nextColor(role), unit: 'mm' };
+  items().push(it);
+  selected = it.id;
+  return it; // the step is recorded once it has loaded and found its place (see sync)
+}
+/** Files chosen or dropped: each is copied into the job's "components" folder as an STL, then added to the layout. */
+async function addFiles(fileList) {
+  const files = [...fileList].filter((f) => ext(f.name) === 'stl' || CAD[ext(f.name)]);
+  if (!files.length) return host.toast('Add 3D files here: STL or STEP (also IGES and BREP).');
+  for (const f of files) {
+    host.busy(`Adding ${f.name}…`);
+    try {
+      let bytes = await f.arrayBuffer();
+      if (ext(f.name) !== 'stl') { const d = await readShape(f.name, bytes); bytes = toSTL(d.positions, d.index); }
+      const base = f.name.replace(/\.[^.]+$/, '').replace(/[^\w .-]+/g, '_').replace(/^[^\w]+/, '').slice(0, 60) || 'part';
+      let name = `components/${base}.stl`;
+      for (let n = 2; items().some((i) => i.file === name) || found.includes(name); n++) name = `components/${base}-${n}.stl`;
+      const r = await fetch(`api/save?dir=${encodeURIComponent(host.dir())}&name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'X-Caliper': '1' }, body: bytes });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      addItem(name, 'have').name = pretty(f.name);
+    } catch (e) {
+      host.toast(`Could not add ${f.name}: ${e.message}`);
+    }
+  }
+  host.busy(false);
+  await sync();
+}
+
+// ------------------------------------------------------------------- lists
+function row(it) {
+  const t = things.get(it.id), hid = solo ? it.id !== solo : it.hidden, hit = clashes.filter((c) => c.a === it.id || c.b === it.id);
+  const size = broken.has(it.id) ? `<span class="bad" title="${esc(broken.get(it.id))}">could not be read</span>`
+    : hit.length ? `<span class="bad">overlaps ${esc(hit.map((c) => nameOf(c.a === it.id ? c.b : c.a)).join(', '))}</span>`
+      : t ? `${mm(t.size.x)} × ${mm(t.size.y)} × ${mm(t.size.z)} mm` : 'reading…';
+  return `<li data-id="${it.id}" class="${it.id === selected ? 'sel' : ''}${hid ? ' hid' : ''}${hit.length ? ' clash' : ''}">
+    <span class="sw" style="background:${esc(it.color)}"></span>
+    <span class="nm"><b>${esc(it.name)}${it.lock ? ' <i title="Locked in place">locked</i>' : ''}</b><small>${size}</small></span>
+    <button class="ic${solo === it.id ? ' on' : ''}" data-act="solo" title="Show only this part. Click again to bring the others back">Only</button>
+    <button class="ic${it.ghost ? ' on' : ''}" data-act="ghost" title="See-through: look past this part at what is inside or behind it">${ICON.ghost}</button>
+    <button class="ic" data-act="eye" title="${it.hidden ? 'Show this part' : 'Hide this part'}">${it.hidden ? ICON.off : ICON.eye}</button>
+  </li>`;
+}
+function list() {
+  const all = items(), have = all.filter((i) => i.role !== 'make'), make = all.filter((i) => i.role === 'make');
+  $('#lay-have').innerHTML = have.map(row).join('') || '<li class="none">Nothing yet. Add the 3D files of the real things the new part has to fit: a board, an antenna, a battery.</li>';
+  $('#lay-make').innerHTML = make.map(row).join('') || '<li class="none">Nothing yet. Parts designed in the chat appear here.</li>';
+  $('#lay-nhave').textContent = have.length || '';
+  $('#lay-nmake').textContent = make.length || '';
+  $('#lay-empty').hidden = all.length > 0;
+  $('#lay-all').disabled = !solo && !all.some((i) => i.hidden || i.ghost);
+  const loose = found.filter((f) => !all.some((i) => i.file === f));
+  $('#lay-found-box').hidden = !loose.length;
+  $('#lay-found').innerHTML = loose.map((f) => `<li><span class="nm" title="${esc(f)}">${esc(f)}</span><button class="mini" data-file="${esc(f)}">Add</button></li>`).join('');
+  const it = item(selected);
+  $('#lay-hint').hidden = !it;
+  if (it) $('#lay-hint').textContent = it.lock ? `${it.name} is locked in place` : 'Drag the part to move it · Shift-drag lifts it · arrow keys nudge 1 mm';
+  fitChip();
+  steps();
+}
+/** The panel for the picked part. Rebuilt only when another part is picked, so typing in it is never interrupted. */
+function detail() {
+  const it = item(selected), el = $('#lay-sel');
+  el.hidden = !it;
+  if (!it) return;
+  const dir = (d, label, title) => `<button data-slide="${d}" title="${title}">${label}</button>`;
+  el.innerHTML = `<h3>Selected part</h3>
+    <input id="lay-name" type="text" spellcheck="false" autocomplete="off" value="${esc(it.name)}" aria-label="Name of this part" title="The name you and the chat use for this part">
+    <div class="seg wide" id="lay-role"><button data-role="have" class="${it.role !== 'make' ? 'on' : ''}" title="A real thing that exists and must not change">I have this</button><button data-role="make" class="${it.role === 'make' ? 'on' : ''}" title="A part that is being designed and will be printed">To make</button></div>
+    <div class="sub" title="Hold Shift to turn the other way">Turn a quarter</div>
+    <div class="row three"><button data-turn="0" title="Tip it over, front to back">about X</button><button data-turn="1" title="Tip it over, side to side">about Y</button><button data-turn="2" title="Spin it on the floor">about Z</button></div>
+    <div class="sub">Slide until it touches</div>
+    <div class="row three">${dir('-x', '← X', 'Slide towards −X until it touches another part')}${dir('-y', '← Y', 'Slide towards −Y until it touches another part')}${dir('-z', '↓ down', 'Drop it onto the part below, or onto the floor')}${dir('+x', 'X →', 'Slide towards +X until it touches another part')}${dir('+y', 'Y →', 'Slide towards +Y until it touches another part')}${dir('+z', '↑ up', 'Lift it until it touches the part above')}</div>
+    <div class="sub" title="Where the lowest corner of the space it takes up sits, in mm">Its lowest corner is at</div>
+    <div class="row three xyz"><label>X<input type="number" step="1" data-corner="0"></label><label>Y<input type="number" step="1" data-corner="1"></label><label>Z<input type="number" step="1" data-corner="2"></label></div>
+    <div id="lay-live"></div>
+    <label class="check" title="A locked part cannot be moved by dragging, sliding or the arrow keys"><input type="checkbox" id="lay-lock"${it.lock ? ' checked' : ''}> Lock in place</label>
+    <label class="pick" title="What one unit in the file stands for. Change it if the part shows up far too big or too small">File is in <select id="lay-unit">${Object.keys(UNIT).map((u) => `<option${u === (it.unit || 'mm') ? ' selected' : ''}>${u}</option>`).join('')}</select></label>
+    <div class="row"><button id="lay-measure" title="Open this part alone in the measuring view: distances, holes, wall thickness">Measure it…</button><button id="lay-remove" title="Take this part out of the layout (Delete). Its file stays in the job folder">Remove</button></div>`;
+  live();
+}
+const SIDES = [['-x', '−X'], ['+x', '+X'], ['-y', '−Y'], ['+y', '+Y'], ['-z', 'below'], ['+z', 'above']];
+/** The numbers of the picked part that change as it moves. */
+function live() {
+  const t = thing(), el = $('#lay-live');
+  if (!t || !el) return;
+  const b = boxOf(t), hit = clashes.filter((c) => c.a === selected || c.b === selected);
+  const turned = (t.item.rot || []).some((r) => Math.abs(r) > 1e-6);
+  for (const inp of document.querySelectorAll('#lay-sel [data-corner]')) if (document.activeElement !== inp) inp.value = Math.round(b.min.getComponent(+inp.dataset.corner) * 100) / 100;
+  for (const x of document.querySelectorAll('#lay-sel [data-turn], #lay-sel [data-slide], #lay-sel [data-corner]')) x.disabled = !!t.item.lock;
+  const fit = hit.length ? `<p class="bad">Overlaps ${hit.map((c) => `${esc(nameOf(c.a === selected ? c.b : c.a))} by ${mm(c.depth)} mm`).join(', ')}</p>`
+    : room ? `<div class="sub" title="How far it can go each way before it meets another part (or the floor, going down)">Room around it (mm)</div><div class="room">${SIDES.map(([d, l]) => `<span><i>${l}</i><b>${room[d] === null ? 'open' : room[d] < 0.005 ? 'touches' : mm(room[d])}</b></span>`).join('')}</div>` : '';
+  el.innerHTML = `<dl><dt>Size</dt><dd>${mm(t.size.x)} × ${mm(t.size.y)} × ${mm(t.size.z)} mm</dd>${turned ? `<dt title="The space it takes up as it is turned now, along X, Y and Z">As turned</dt><dd>${mm(b.max.x - b.min.x)} × ${mm(b.max.y - b.min.y)} × ${mm(b.max.z - b.min.z)} mm</dd>` : ''}</dl>${fit}`;
+}
+function removeSelected() {
+  const it = item(selected);
+  if (!it) return;
+  items().splice(items().indexOf(it), 1);
+  if (solo === it.id) solo = null;
+  selected = null;
+  host.toast(`${it.name} is out of the layout (undo brings it back). Its file is still in the job folder.`, true);
+  sync();
+}
+
+$('#lay-side').addEventListener('click', (e) => {
+  const b = e.target.closest('button'), li = e.target.closest('li[data-id]');
+  if (b?.dataset.file) { addItem(b.dataset.file, b.dataset.file.startsWith('design/') ? 'make' : 'have'); return sync(); }
+  if (li && b?.dataset.act) {
+    const it = item(li.dataset.id);
+    if (b.dataset.act === 'solo') solo = solo === it.id ? null : it.id;
+    else if (b.dataset.act === 'ghost') it.ghost = !it.ghost;
+    else if (solo) { solo = null; it.hidden = false; } // the eye of a part while another is shown alone: back to all, with this one on
+    else it.hidden = !it.hidden;
+    commit();
+    apply();
+    return list();
+  }
+  if (li) return select(li.dataset.id);
+  const it = item(selected);
+  if (!it || !b) return;
+  if (b.dataset.role) { it.role = b.dataset.role; it.color = nextColor(it.role); commit(); apply(); list(); detail(); }
+  else if (b.dataset.turn) turn(+b.dataset.turn, e.shiftKey ? -1 : 1);
+  else if (b.dataset.slide) slide(b.dataset.slide);
+  else if (b.id === 'lay-measure') host.measure(`${host.dir()}/${it.file}`);
+  else if (b.id === 'lay-remove') removeSelected();
+});
+$('#lay-side').addEventListener('change', (e) => {
+  const it = item(selected), el = e.target;
+  if (!it) return;
+  if (el.id === 'lay-name') { it.name = el.value.trim() || it.name; commit(); list(); }
+  else if (el.id === 'lay-unit') { it.unit = el.value; it.pos = null; broken.delete(it.id); sync(); }
+  else if (el.id === 'lay-lock') { it.lock = el.checked; commit(); apply(); list(); live(); }
+  else if (el.dataset.corner) setCorner(+el.dataset.corner, parseFloat(el.value));
+});
+$('#lay-add').addEventListener('click', () => $('#lay-file').click());
+$('#lay-file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+$('#lay-all').addEventListener('click', () => { solo = null; for (const it of items()) { it.hidden = false; it.ghost = false; } commit(); apply(); list(); });
+$('#lay-bar').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b?.dataset.look) look(b.dataset.look);
+  else if (b?.id === 'lay-undo') stepBack();
+  else if (b?.id === 'lay-redo') stepOn();
+  else if (b?.id === 'lay-snap') { snapOn = !snapOn; b.classList.toggle('on', snapOn); }
+});
+// files dropped on the layout are added to it (anywhere else on the page they open on their own, as before)
+const lay = $('#lay');
+lay.addEventListener('dragover', (e) => { e.preventDefault(); lay.classList.add('over'); });
+lay.addEventListener('dragleave', (e) => { if (!lay.contains(e.relatedTarget)) lay.classList.remove('over'); });
+lay.addEventListener('drop', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  lay.classList.remove('over');
+  document.querySelector('#viewport').classList.remove('dragover');
+  if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+});
+
+// Keys belong to the layout while it is what was clicked last and nothing is being typed.
+document.addEventListener('pointerdown', (e) => { active = lay.contains(e.target); }, true);
+/** Left, right, up and down as seen on screen, as the nearest layout axis: [dx, dy] for the right arrow and for the up arrow. */
+function screenAxes() {
+  const pick = (v) => (Math.abs(v.x) >= Math.abs(v.y) ? [Math.sign(v.x) || 1, 0] : [0, Math.sign(v.y) || 1]);
+  const r = new THREE.Vector3().setFromMatrixColumn(gl.camera.matrixWorld, 0).setZ(0), u = new THREE.Vector3().setFromMatrixColumn(gl.camera.matrixWorld, 1).setZ(0);
+  if (u.lengthSq() < 1e-4) gl.camera.getWorldDirection(u).setZ(0); // seen level from the side, up on screen is up in the layout: use "away" instead
+  const right = pick(r);
+  let upv = pick(u);
+  if (upv[0] && right[0] || upv[1] && right[1]) upv = right[0] ? [0, Math.sign(u.y) || 1] : [Math.sign(u.x) || 1, 0];
+  return { right, up: upv };
+}
+window.addEventListener('keydown', (e) => {
+  if (!active || lay.hidden || !gl || !host?.job()) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  const mod = e.metaKey || e.ctrlKey, k = e.key, step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+  if (mod && k.toLowerCase() === 'z') e.shiftKey ? stepOn() : stepBack();
+  else if (mod && k.toLowerCase() === 'y') stepOn();
+  else if (mod) return;
+  else if (k === 'Escape') select(null);
+  else if (selected && k.startsWith('Arrow')) {
+    const { right, up } = screenAxes(), v = k === 'ArrowRight' ? right : k === 'ArrowLeft' ? right.map((x) => -x) : k === 'ArrowUp' ? up : up.map((x) => -x);
+    nudge(v[0] * step, v[1] * step, 0);
+  } else if (selected && (k === 'PageUp' || k === 'PageDown')) nudge(0, 0, k === 'PageUp' ? step : -step);
+  else if (selected && (k === 'Delete' || k === 'Backspace')) removeSelected();
+  else return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
+// --------------------------------------------------------------------- api
+export function init(h) { host = h; }
+/** The job was closed or another one opened: forget every part. */
+export function reset() {
+  for (const id of [...things.keys()]) drop(id);
+  selected = solo = null;
+  found = [];
+  broken.clear();
+  undo = []; redo = []; clashes = []; room = null; active = false;
+  last = host?.job() ? JSON.stringify(items()) : '[]';
+}
+/** Called whenever the layout comes into view. */
+export async function render() {
+  if (!host?.job()) return;
+  setup();
+  resize();
+  if (!undo.length && !redo.length) last = JSON.stringify(items()); // what the job held when it was opened is not a step
+  list();
+  await sync();
+  found = await host.refresh().catch(() => found);
+  list();
+}
+export const api = { things, items, select, look, addFiles, turn, slide, nudge, setCorner, undo: stepBack, redo: stepOn, get clashes() { return clashes; }, get room() { return room; }, get selected() { return selected; }, get gl() { return gl; } };

@@ -9,12 +9,20 @@ import { MeshBVH } from 'three-mesh-bvh';
 
 /** Parts that sink into each other by less than this (mm) are resting on each other, not colliding. */
 export const TOUCH = 0.02;
-const MAX_POINTS = 20000, MAX_PAIRS = 4000;
+const MAX_POINTS = 20000, MAX_PAIRS = 4000, BACK = 0.01;
 const DEG = Math.PI / 180;
 
 export function poseMatrix(pose = {}) {
   const [x, y, z] = pose.pos || [0, 0, 0], [rx, ry, rz] = pose.rot || [0, 0, 0];
   return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx * DEG, ry * DEG, rz * DEG, 'ZYX')), new THREE.Vector3(1, 1, 1));
+}
+
+/** The pose that gives a matrix: the reverse of poseMatrix, for a part that was turned or moved as a whole. */
+export function poseFrom(m) {
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler().setFromRotationMatrix(m, 'ZYX');
+  m.decompose(p, q, new THREE.Vector3());
+  const r = (v, k) => Math.round(v * k) / k || 0; // || 0: no "-0" in saved files
+  return { pos: [r(p.x, 1e3), r(p.y, 1e3), r(p.z, 1e3)], rot: [r(e.x / DEG, 1e4), r(e.y / DEG, 1e4), r(e.z / DEG, 1e4)] };
 }
 
 /** A body from a geometry that may already have its search tree (the viewer's), or from raw triangle positions. */
@@ -27,7 +35,7 @@ export function makeBody(src, index = null) {
   }
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   geometry.boundsTree ??= new MeshBVH(geometry, { indirect: true });
-  return { geometry, bvh: geometry.boundsTree, corners: null };
+  return { geometry, bvh: geometry.boundsTree, corners: null, probes: null };
 }
 
 /** Points to test on a part: every corner once and the middle of every triangle, thinned out evenly on very large parts. */
@@ -139,37 +147,55 @@ export function clearance(A, mA, B, mB, exactUpTo = 20000) {
 }
 
 /**
- * Room around part A before it meets part B, looking straight along each layout axis:
+ * Points to look from when measuring room around a part: the corners of every triangle and points about every
+ * millimetre along its edges, each with the direction its triangle faces. Thinned out evenly on very large parts.
+ */
+function probesOf(body) {
+  if (body.probes) return body.probes;
+  const pos = body.geometry.attributes.position, idx = body.geometry.index, nt = (idx ? idx.count : pos.count) / 3;
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], n = new THREE.Vector3(), e = new THREE.Vector3(), pts = [], nrm = [];
+  for (let t = 0; t < nt; t++) {
+    for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, idx ? idx.getX(3 * t + k) : 3 * t + k);
+    n.subVectors(v[1], v[0]).cross(e.subVectors(v[2], v[0]));
+    if (n.lengthSq() < 1e-16) continue;
+    n.normalize();
+    for (let k = 0; k < 3; k++) {
+      const a = v[k], b = v[(k + 1) % 3], steps = Math.min(Math.ceil(a.distanceTo(b)), 200) || 1;
+      for (let i = 0; i < steps; i++) { pts.push(a.x + ((b.x - a.x) * i) / steps, a.y + ((b.y - a.y) * i) / steps, a.z + ((b.z - a.z) * i) / steps); nrm.push(n.x, n.y, n.z); }
+    }
+  }
+  const count = pts.length / 3;
+  return (body.probes = { pts, nrm, count, step: Math.ceil(count / (MAX_POINTS * 3)) });
+}
+/** The shortest way from A to B going straight along `world` (a layout axis direction), looking from A's side only. */
+function ahead(A, mA, B, mB, world) {
+  const aToB = mB.clone().invert().multiply(mA), dA = world.clone().transformDirection(mA.clone().invert()), dB = world.clone().transformDirection(mB.clone().invert());
+  const { pts, nrm, count, step } = probesOf(A);
+  let min = null;
+  ray.direction.copy(dB);
+  for (let i = 0; i < count; i += step) {
+    // only from faces that look this way: a ray from the far side of A would start inside A
+    if (nrm[3 * i] * dA.x + nrm[3 * i + 1] * dA.y + nrm[3 * i + 2] * dA.z < 0.1) continue;
+    // start a hair behind the surface: a part resting exactly on another must read 0, not miss it by rounding
+    ray.origin.set(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]).applyMatrix4(aToB).addScaledVector(dB, -BACK);
+    // only walls met from their outside count: grazing along a face the part rests on is not something in the way
+    const h = B.bvh.raycastFirst(ray, THREE.FrontSide);
+    if (h && (min === null || h.distance - BACK < min)) min = Math.max(0, h.distance - BACK);
+  }
+  return min;
+}
+/**
+ * Room around part A before it meets part B, going straight along each layout axis:
  * { '-x', '+x', '-y', '+y', '-z', '+z' } in mm, or null where nothing of B is in that direction.
  * For a board in a box this is the gap to each wall, to the floor and to the lid.
+ * Measured from the corners and edges of both parts, so a post under the middle of a flat face counts too.
  */
 export function gaps(A, mA, B, mB) {
-  const aToB = mB.clone().invert().multiply(mA), rotA = new THREE.Matrix3().setFromMatrix4(mA.clone().invert()), rotB = new THREE.Matrix3().setFromMatrix4(mB.clone().invert());
-  const pos = A.geometry.attributes.position, idx = A.geometry.index, nt = (idx ? idx.count : pos.count) / 3;
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), out = {};
+  const out = {};
   for (let axis = 0; axis < 3; axis++) for (const s of [-1, 1]) {
-    const world = new THREE.Vector3().setComponent(axis, s), dA = world.clone().applyMatrix3(rotA), dB = world.clone().applyMatrix3(rotB);
-    // only corners of faces that look this way: a ray from the far side of A would start inside A
-    const seen = new Set(), from = [];
-    for (let t = 0; t < nt; t++) {
-      const i = [0, 1, 2].map((k) => (idx ? idx.getX(3 * t + k) : 3 * t + k));
-      a.fromBufferAttribute(pos, i[0]); b.fromBufferAttribute(pos, i[1]); c.fromBufferAttribute(pos, i[2]);
-      n.subVectors(b, a).cross(c.clone().sub(a)).normalize();
-      if (n.dot(dA) < 0.1) continue;
-      for (const v of [a, b, c]) {
-        const key = `${Math.round(v.x * 1e3)},${Math.round(v.y * 1e3)},${Math.round(v.z * 1e3)}`;
-        if (!seen.has(key)) { seen.add(key); from.push(v.clone()); }
-      }
-    }
-    const step = Math.ceil(from.length / MAX_POINTS);
-    let min = null;
-    ray.direction.copy(dB);
-    for (let i = 0; i < from.length; i += step) {
-      ray.origin.copy(from[i]).applyMatrix4(aToB);
-      const h = B.bvh.raycastFirst(ray, THREE.DoubleSide);
-      if (h && (min === null || h.distance < min)) min = h.distance;
-    }
-    out[(s < 0 ? '-' : '+') + 'xyz'[axis]] = min;
+    const world = new THREE.Vector3().setComponent(axis, s);
+    const a = ahead(A, mA, B, mB, world), b = ahead(B, mB, A, mA, world.clone().negate());
+    out[(s < 0 ? '-' : '+') + 'xyz'[axis]] = a === null ? b : b === null ? a : Math.min(a, b);
   }
   return out;
 }
