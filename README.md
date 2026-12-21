@@ -116,7 +116,18 @@ For designing a part that has to fit real objects you photographed, for example 
    under the tabs opens all three, and the same button collapses them back into tabs.
    **Chat** tab: ask Claude what is missing or unclear. The server starts the Claude Code program on this computer for each
    question, so it uses the sign-in you already have there (your own Claude subscription; no API key). It gets a copy of the
-   brief and the marked photos and may only read them. If you are not signed in, the tab shows a **Sign in to Claude** button.
+   brief and the marked photos. If you are not signed in, the tab shows a **Sign in to Claude** button.
+   Under the message box: **Model** (Default follows your Claude Code setting) and **Can**, which sets what the chat may do.
+   *Read only* is the default. *Edit notes and folder* lets it rewrite your Notes (**Undo notes change** under the answer
+   puts them back) and create files in a `design` folder inside the job's folder, for example an OpenSCAD file; it can
+   also read the rest of that folder. *Edit + search the web* adds web search. *Edit + build CAD files* (and the same with web search) lets it
+   make the part: it writes an OpenSCAD design in the `design` folder and builds it into an STL there, which you can open
+   from the link under the answer and then slice (Cura and the like). This level needs the CAD engine once:
+   `npm run cad-engine` downloads the official OpenSCAD WebAssembly build from openscad.org (one pinned version, checked
+   against a pinned SHA-256) into `vendor/openscad/`. The engine runs in its own process that can read only its own
+   files, write nothing and start nothing; the design text is handed to it in memory and the STL is taken back the same
+   way, so a design cannot reach your files or the network. Building is the one thing the chat can run. These limits are set by the server when it
+   starts Claude, not left to the model: it can never change your photos or the job file, write anywhere else, or run programs.
 6. **Build package for the AI…** writes `<job>-cad-package.zip` into the folder: `BRIEF.md` (goal, parts, sizes, how the
    parts join, open questions, instructions for the AI), `job.json`, and the cropped photos, marked and clean.
 

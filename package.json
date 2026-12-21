@@ -7,7 +7,8 @@
     "start": "node server.js",
     "sample": "node scripts/make-sample.mjs",
     "test": "node test/analysis.test.mjs",
-    "build": "node scripts/build-site.mjs"
+    "build": "node scripts/build-site.mjs",
+    "cad-engine": "node scripts/get-openscad.mjs"
   },
   "dependencies": {
     "occt-import-js": "^0.0.23",

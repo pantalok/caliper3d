@@ -119,6 +119,11 @@ async function checkStatus() {
     $('#chat-who').textContent = `Signed in to Claude${status.plan ? ` (${status.plan})` : ''} on this computer. The brief and photos of this job are sent to Claude when you ask.`;
     clearInterval(poll);
   }
+  for (const [v, label] of [['cad', 'Edit + build CAD files'], ['make', 'Edit + web + build CAD files']]) {
+    const o = $(`#chat-can option[value="${v}"]`);
+    o.disabled = !status.cad;
+    o.textContent = `${label}${status.cad ? '' : ' (run: npm run cad-engine)'}`;
+  }
   return ok;
 }
 $('#chat-login').addEventListener('click', async () => {
@@ -133,7 +138,7 @@ function bubble(m, i) {
   const d = document.createElement('div');
   d.className = `msg ${m.who}`;
   if (m.who === 'ai') {
-    d.innerHTML = `<div class="md">${mdToHtml(m.text)}</div>${m.note ? `<div class="looking">${esc(m.note)}</div>` : ''}${m.text && !m.live ? `<button class="mini" data-note="${i}" title="Copy this answer to the end of your Notes">+ Add to notes</button>` : ''}`;
+    d.innerHTML = `<div class="md">${mdToHtml(m.text)}</div>${m.note ? `<div class="looking">${esc(m.note)}</div>` : ''}${m.text && !m.live ? `<button class="mini" data-note="${i}" title="Copy this answer to the end of your Notes">+ Add to notes</button>` : ''}${m.files?.length ? `<div class="made">Files in the design folder: ${m.files.map((f) => (/\.(stl|step|stp)$/i.test(f) ? `<a class="mini" data-path="${esc(`${m.dir}/${f}`)}" title="Look at ${esc(f)} in the 3D view. Back to job photos brings you back." href="?file=${encodeURIComponent(`${m.dir}/${f}`)}">${esc(f)} ▸ 3D</a>` : `<span>${esc(f)}</span>`)).join(' ')}<div class="muted">${esc(m.dir)}</div></div>` : ''}${m.prev !== undefined ? `<span class="looking">Changed your notes</span><button class="mini" data-undo="${i}" title="Put your notes back as they were before this answer">Undo notes change</button>` : ''}`;
   } else d.textContent = m.text;
   return d;
 }
@@ -143,10 +148,29 @@ export function renderChat() {
   log.replaceChildren(...c.log.map(bubble));
   $('#chat-empty').hidden = c.log.length > 0;
   $('#chat-new').hidden = !c.log.length;
+  $('#chat-model').value = c.model || '';
+  $('#chat-can').value = c.can || 'read';
   log.scrollTop = log.scrollHeight;
   checkStatus();
 }
+for (const k of ['model', 'can']) $(`#chat-${k}`).addEventListener('change', (e) => { chat()[k] = e.target.value; host.dirty(); });
 log.addEventListener('click', (e) => {
+  const a = e.target.closest('.made a');
+  if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) { // a plain click stays in this page; Cmd/Ctrl-click opens a new tab
+    e.preventDefault();
+    document.dispatchEvent(new CustomEvent('caliper-open-model', { detail: { path: a.dataset.path } }));
+    return;
+  }
+  const u = e.target.closest('button[data-undo]');
+  if (u) {
+    const m = chat().log[u.dataset.undo];
+    host.job().notes = m.prev;
+    delete m.prev;
+    host.dirty();
+    renderNotes();
+    renderChat();
+    return;
+  }
   const b = e.target.closest('button[data-note]');
   if (!b) return;
   appendNote(chat().log[b.dataset.note].text);
@@ -159,14 +183,16 @@ $('#chat-empty').addEventListener('click', (e) => {
 });
 $('#chat-new').addEventListener('click', () => {
   if (running || !confirm('Start a new chat? The current conversation is cleared.')) return;
-  host.job().chat = { session: null, log: [] };
+  const old = chat();
+  host.job().chat = { session: null, log: [], model: old.model, can: old.can };
   host.dirty();
   renderChat();
 });
 
+const stampOf = (j) => JSON.stringify({ ...j, chat: 0, last: 0 });
 /** Send the job as it is now (brief, photos with markings, assembly sketch) to the chat's working copy. */
 async function sync(say) {
-  const j = host.job(), stamp = JSON.stringify({ ...j, chat: 0, last: 0 });
+  const j = host.job(), stamp = stampOf(j);
   if (stamp === synced) return false;
   const { entries } = await host.pack((i, n) => say(`Preparing photo ${i} of ${n}…`));
   say('Sending the job…');
@@ -199,10 +225,13 @@ async function send(text) {
   try {
     const changed = await sync((s) => { ai.note = s; paint(); });
     if (changed && c.session) ask = `(I changed the job since my last message. Read BRIEF.md again, and look at the photos again if it matters.)\n\n${text}`;
+    const can = c.can || 'read';
+    if (c.session && (c.asked || 'read') !== can) ask = `(${{ read: 'From now on you can only read the job again.', edit: 'From now on you may edit my notes and write files in the design folder.', web: 'From now on you may edit my notes, write files in the design folder and search the web.', cad: 'From now on you may edit my notes, write files in the design folder and build CAD files with the build tool. You cannot search the web.', make: 'From now on you may edit my notes, write files in the design folder, search the web and build CAD files with the build tool.' }[can]})\n\n${ask}`;
+    c.asked = can;
     for (let attempt = 0; attempt < 2; attempt++) {
       ai.note = 'Thinking…';
       paint();
-      const r = await fetch(`api/chat?dir=${encodeURIComponent(host.dir())}`, { method: 'POST', headers, body: JSON.stringify({ text: ask, session: c.session }), signal: running.signal });
+      const r = await fetch(`api/chat?dir=${encodeURIComponent(host.dir())}`, { method: 'POST', headers, body: JSON.stringify({ text: ask, session: c.session, model: c.model || '', can: c.can || 'read', notes: host.job().notes || '' }), signal: running.signal });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
       const reader = r.body.getReader(), dec = new TextDecoder();
       let buf = '', lost = false, due = 0;
@@ -215,7 +244,16 @@ async function send(text) {
           const ev = JSON.parse(buf.slice(0, k));
           buf = buf.slice(k + 1);
           if (ev.t === 'text') { ai.text += ev.v; ai.note = ''; }
-          else if (ev.t === 'look') ai.note = `Looking at ${ev.v}…`;
+          else if (ev.t === 'look') ai.note = `${ev.v}…`;
+          else if (ev.t === 'files') { ai.files = ev.v; ai.dir = ev.dir; }
+          else if (ev.t === 'notes') {
+            // it rewrote the notes: take them over, and keep the old text so one click puts it back
+            const j = host.job(), same = stampOf(j) === synced;
+            ai.prev = j.notes || '';
+            j.notes = ev.v;
+            if (same) synced = stampOf(j); // its working copy already has this text
+            renderNotes();
+          }
           else if (ev.t === 'done') c.session = ev.session;
           else if (ev.t === 'error') { if (ev.v === 'lost') lost = true; else throw new Error(ev.v); }
         }

@@ -140,9 +140,25 @@ const CHAT_SYSTEM = `You are the design helper inside Caliper3D, a small app for
 
 The current folder holds the user's job as it stands right now: BRIEF.md (read it first), job.json, assembly.png (a cross-section sketch of how the pieces connect, if there is one) and photos/ (the user's photos with their markings; photos/clean/ has unmarked copies). Look at the photos when a question depends on shape.
 
-Your job in this chat: help the user get the job complete and unambiguous enough to design from. Point out what is missing or unclear, say exactly what to measure and how (with a caliper or ruler), sanity-check that the fits make sense, and answer questions about the design. You cannot change the job yourself. When something needs changing, say where in the app to do it: the Photos tab (box a part, the Size tool to type a measurement on the photo), the Assembly tab (pieces to make and how they connect) or the Notes tab (free notes for the designer).
+Your job in this chat: help the user get the job complete and unambiguous enough to design from. Point out what is missing or unclear, say exactly what to measure and how (with a caliper or ruler), sanity-check that the fits make sense, and answer questions about the design. NOTES.md is the text of the user's Notes tab as it is right now; it is newer than the notes section inside BRIEF.md.
+
+@ACCESS@
 
 Write for someone who is not a CAD expert: plain words, short answers, short bullet lists, one or two questions at a time. Sizes typed by the user are measured on the real object and are the truth; never read a size off a photo.`;
+const APP_TABS = 'the Photos tab (box a part, the Size tool to type a measurement on the photo), the Assembly tab (pieces to make and how they connect) or the Notes tab (free notes for the designer)';
+/** What the chat may do, told to it in words; the same limits are enforced by the tool permissions below. */
+function chatSystem(can, dir) {
+  const access = can === 'read'
+    ? `You cannot change the job yourself. When something needs changing, say where in the app to do it: ${APP_TABS}. If the user asks you to edit their notes or write files, tell them to set "Can" under the message box to "Edit notes and folder".`
+    : `You can change the user's notes: edit NOTES.md in the current folder (Markdown: headings, bullet lists, bold) and the app puts your text into the Notes tab. Keep what the user wrote unless they ask you to replace it, and say in a line what you changed. You can read the user's own folder for this job, ${dir}, and you can create and edit files in its "design" folder, ${path.join(dir, DESIGN_DIR)} (for example an OpenSCAD .scad file or a written design plan); say which files you wrote. Nothing else can be changed by you: not the photos, not the other files in the current folder, and you cannot run programs. Boxes, sizes and connections are changed by the user in the app: ${APP_TABS}.`;
+  const web = can === 'web' || can === 'make' ? '\n\nYou can search the web, for example for the published size of a standard part. Say where a number came from, and treat it as a hint: the user\'s own measurement wins.' : '';
+  const make = can === 'make' || can === 'cad' ? `\n\nYou can make the CAD files yourself. Write the design as an OpenSCAD file in the design folder (millimetres; every size from the brief as a named variable at the top, with a comment saying where it came from; fit clearances as their own variables; $fn of 96 or more on round parts; the part lying the way it should be printed, flat on Z = 0, no supports where it can be avoided). Then call the build tool with the file name: it writes the STL next to it and tells you the overall size and volume, or the errors. Fix errors and build again, and compare the reported size with what you meant before you say it is done. text() does not work, so do not engrave labels; put the size in the file name instead (ring-miter-40.5.scad). The build tool is the only thing you can run. Do not design from sizes you had to guess: ask first, or build only the test pieces the user asked for. When done, say which STL files to open in Cura and what to check on the print.` : '';
+  return CHAT_SYSTEM.replace('@ACCESS@', access + web + make);
+}
+const DESIGN_DIR = 'design';
+const CHAT_MODELS = new Set(['fable', 'opus', 'sonnet', 'haiku']);
+const CHAT_CAN = new Set(['read', 'edit', 'cad', 'web', 'make']);
+const CAD_TOOL = path.join(ROOT, 'cad', 'cad-mcp.mjs'), CAD_ENGINE = path.join(ROOT, 'vendor', 'openscad', 'openscad.wasm');
 function claudeBin() {
   const names = [process.env.CALIPER_CLAUDE, ...(process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, 'claude')), path.join(os.homedir(), '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
   return names.find((f) => f && fs.existsSync(f)) || null;
@@ -154,7 +170,7 @@ function chatStatus(cb) {
   execFile(bin, ['auth', 'status', '--json'], { timeout: 15000 }, (err, out) => {
     let j = {};
     try { j = JSON.parse(out); } catch {}
-    cb({ installed: true, loggedIn: !!j.loggedIn, plan: j.subscriptionType || (j.authMethod === 'claude.ai' ? 'Claude' : j.authMethod) || '' });
+    cb({ installed: true, cad: fs.existsSync(CAD_ENGINE), loggedIn: !!j.loggedIn, plan: j.subscriptionType || (j.authMethod === 'claude.ai' ? 'Claude' : j.authMethod) || '' });
   });
 }
 function body(req, max, cb) {
@@ -214,14 +230,40 @@ function chatRoute(req, res, url) {
     } catch (e) {
       return json(res, 400, { error: e.message });
     }
+    const can = CHAT_CAN.has(msg.can) ? msg.can : 'read', edit = can !== 'read';
+    const notesFile = path.join(ctx, 'NOTES.md'), notes = typeof msg.notes === 'string' ? msg.notes : '';
+    let work, real;
+    try {
+      fs.writeFileSync(notesFile, notes);
+      work = fs.realpathSync(ctx);
+      real = fs.realpathSync(dir);
+      if (edit) fs.mkdirSync(path.join(real, DESIGN_DIR), { recursive: true });
+    } catch (e) {
+      return json(res, 500, { error: e.message });
+    }
+    // What it may do is fixed here, not by the model: no commands, no user settings or plugins, and nothing is ever asked
+    // (anything not allowed below is refused). Reading: the job copy, and the job folder when editing is on.
+    // Writing: only NOTES.md in the copy and the "design" folder of the job, so photos and the job file stay as they are.
+    const tools = ['Read'], allow = ['Read'];
+    if (edit) { tools.push('Edit', 'Write'); allow.push(`Edit(/${path.join(work, 'NOTES.md')})`, `Edit(/${path.join(real, DESIGN_DIR)}/**)`); }
+    if (can === 'web' || can === 'make') { tools.push('WebSearch', 'WebFetch'); allow.push('WebSearch', 'WebFetch'); }
+    // building CAD files: one extra tool that runs the OpenSCAD engine on a file of the design folder (cad/cad-mcp.mjs); still no commands
+    const mcp = can === 'make' || can === 'cad' ? { mcpServers: { cad: { command: process.execPath, args: [CAD_TOOL, path.join(real, DESIGN_DIR)] } } } : null;
+    if (mcp && !fs.existsSync(CAD_ENGINE)) return json(res, 400, { error: 'The CAD engine is not installed yet. Run "npm run cad-engine" once in the Caliper3D folder, or pick another "Can" level.' });
+    if (mcp) allow.push('mcp__cad__build');
+    const designDir = path.join(real, DESIGN_DIR), seen = (() => { const m = {}; try { for (const f of fs.readdirSync(designDir)) m[f] = fs.statSync(path.join(designDir, f)).mtimeMs; } catch {} return m; });
+    const had = edit ? seen() : {};
     const argv = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-      // reading files in the job copy is the only thing it may do: no commands, no web, no edits, no user settings or plugins
-      '--restricted', '--safe-mode', '--strict-mcp-config', '--tools', 'Read', '--allowedTools', 'Read', '--permission-prompts', 'none',
-      '--system-prompt', CHAT_SYSTEM];
+      '--restricted', ...(mcp ? [] : ['--safe-mode']) /* safe mode would also drop the build tool; the tool list is what limits it */, '--strict-mcp-config', '--tools', tools.join(','), '--allowedTools', ...allow, '--permission-prompts', 'none',
+      // the prompt says what it may do, and that can change between messages, so it is not frozen at the first one
+      '--system-prompt', chatSystem(can, real), '--system-prompt-snapshot', 'off'];
+    if (edit) argv.push('--add-dir', real);
+    if (mcp) argv.push('--mcp-config', JSON.stringify(mcp));
+    if (CHAT_MODELS.has(msg.model)) argv.push('--model', msg.model);
     if (msg.session) argv.push('--resume', msg.session);
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     const send = (o) => res.write(`${JSON.stringify(o)}\n`);
-    const child = spawn(bin, argv, { cwd: ctx, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(bin, argv, { cwd: work, stdio: ['pipe', 'pipe', 'pipe'] });
     let buffer = '', err = '', wrote = false, done = false;
     const line = (l) => {
       let ev;
@@ -231,7 +273,13 @@ function chatRoute(req, res, url) {
         if (e.type === 'content_block_start' && e.content_block?.type === 'text' && wrote) send({ t: 'text', v: '\n\n' });
         if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { wrote = true; send({ t: 'text', v: e.delta.text }); }
       } else if (ev.type === 'assistant') {
-        for (const b of ev.message?.content || []) if (b.type === 'tool_use' && b.input?.file_path) send({ t: 'look', v: path.relative(ctx, b.input.file_path) });
+        for (const b of ev.message?.content || []) {
+          if (b.type !== 'tool_use') continue;
+          const f = b.input?.file_path, name = f && (f.startsWith(real + path.sep) ? path.relative(real, f) : path.relative(work, f));
+          if (name) send({ t: 'look', v: `${b.name === 'Read' ? 'Looking at' : 'Writing'} ${name}` });
+          else if (b.name === 'mcp__cad__build') send({ t: 'look', v: `Building ${String(b.input?.file || 'the design').slice(0, 80)}` });
+          else if (b.name === 'WebSearch' || b.name === 'WebFetch') send({ t: 'look', v: `Searching the web${b.input?.query ? ` for "${String(b.input.query).slice(0, 80)}"` : ''}` });
+        }
       } else if (ev.type === 'result') {
         done = true;
         if (ev.is_error) send({ t: 'error', v: msg.session && !wrote ? 'lost' : String(ev.result || err || 'Claude could not answer').slice(0, 600) });
@@ -247,6 +295,11 @@ function chatRoute(req, res, url) {
     child.on('error', (e) => { send({ t: 'error', v: e.message }); res.end(); });
     child.on('close', () => {
       if (buffer.trim()) line(buffer);
+      if (edit) {
+        try { const now = fs.readFileSync(notesFile, 'utf8'); if (now !== notes) send({ t: 'notes', v: now }); } catch {}
+        const now = seen(), made = Object.keys(now).filter((f) => now[f] !== had[f]).sort();
+        if (made.length) send({ t: 'files', dir: designDir, v: made.slice(0, 40) });
+      }
       if (!done) send({ t: 'error', v: /No conversation found/.test(err) ? 'lost' : (err.trim().split('\n').pop() || 'Claude stopped without an answer').slice(0, 600) });
       res.end();
     });

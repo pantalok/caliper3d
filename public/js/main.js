@@ -1016,7 +1016,7 @@ async function loadBuffer(name, buffer) {
 }
 
 let currentPath = null;
-async function loadPath(p) {
+async function loadPath(p, inJob = false) {
   const name = p.split(/[\\/]/).pop();
   busy(`Reading ${name}…`);
   try {
@@ -1025,7 +1025,7 @@ async function loadPath(p) {
     const ok = await loadBuffer(name, await r.arrayBuffer());
     if (ok) {
       currentPath = p;
-      history.replaceState(null, '', `?file=${encodeURIComponent(p)}`);
+      if (!inJob) history.replaceState(null, '', `?file=${encodeURIComponent(p)}`); // a model opened from a job keeps the job's address
       markCurrent();
     }
     return ok;
@@ -1627,6 +1627,9 @@ const ready = (async () => {
 })();
 
 // Handle for the console and automated checks.
+// A model made in the job's Chat opens here, in the 3D view of the same page; the job stays open behind it.
+document.addEventListener('caliper-open-model', (e) => loadPath(e.detail.path, true));
+$('#job-back').addEventListener('click', () => setMode('2d'));
 window.caliper = {
   ready, loadPath, setTool, setView, setOrtho, pickAt, measurements, settings,
   job: jobApi, describe, pickFace, findHoles, saveViewSheet, get holeGroups() { return holeGroups; }, brief3d, origin, project: (p) => project(V(p)), image: imageApi, align,
