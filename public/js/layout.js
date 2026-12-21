@@ -658,6 +658,7 @@ $('#lay-side').addEventListener('click', (e) => {
     else if (solo) { solo = null; it.hidden = false; } // the eye of a part while another is shown alone: back to all, with this one on
     else it.hidden = !it.hidden;
     commit();
+    queueFit(true); // the measurements say which neighbours are hidden
     apply();
     return list();
   }
@@ -693,7 +694,7 @@ $('#lay-meas').addEventListener('click', async (e) => {
   else if (del) { cals().splice(+del.dataset.del, 1); host.dirty(); drawMeasures(); table(); }
   else if (tr) select(tr.dataset.id === selected ? null : tr.dataset.id);
 });
-$('#lay-meas').addEventListener('change', (e) => { const i = e.target.dataset.cal; if (i !== undefined && cals()[i]) { cals()[i].name = e.target.value.trim(); host.dirty(); } });
+$('#lay-meas').addEventListener('change', (e) => { const i = e.target.dataset.cal; if (i !== undefined && cals()[i]) { cals()[i].name = e.target.value.trim(); host.dirty(); drawMeasures(); } });
 // pointing at one part in "Gap to each part" shows only the gaps to that part
 $('#lay-meas').addEventListener('pointerover', (e) => { const i = +(e.target.closest('[data-pair]')?.dataset.pair ?? -1); if (i !== hoverPair) { hoverPair = i; drawMeasures(); } });
 $('#lay-meas').addEventListener('pointerleave', () => { if (hoverPair >= 0) { hoverPair = -1; drawMeasures(); } });
@@ -773,7 +774,7 @@ const AXC = ['#ff6b6b', '#51cf66', '#5c9dff'];
 const SIDE_WORD = { '-x': '−X', '+x': '+X', '-y': '−Y', '+y': '+Y', '-z': 'below', '+z': 'above' };
 const cals = () => { const sc = host.job().scene; return (sc.measures ||= []); };
 const mm2 = (v) => String(Math.round(v * 100) / 100);
-/** The picked part against every other part in view: the gap to each, and the nearest thing on each of its six sides. */
+/** The picked part against every other part, hidden ones too (hiding a lid to look inside must not change the numbers): the gap to each, and the nearest thing on each of its six sides. */
 function measurePairs() {
   pairs = [];
   around = null;
@@ -783,12 +784,12 @@ function measurePairs() {
   const mA = poseMatrix(t.item);
   around = {};
   for (const o of things.values()) {
-    if (o === t || !o.group.visible) continue;
+    if (o === t) continue;
     const hit = clashes.find((c) => (c.a === t.item.id && c.b === o.item.id) || (c.a === o.item.id && c.b === t.item.id));
     if (hit) { pairs.push({ b: o, overlap: hit.depth }); continue; }
     const dirs = gapLines(t.body, mA, o.body, poseMatrix(o.item));
     pairs.push({ b: o, dirs });
-    for (const [k, g] of Object.entries(dirs)) if (g && (!around[k] || g.d < around[k].d)) around[k] = { ...g, to: o.item.name };
+    for (const [k, g] of Object.entries(dirs)) if (g && (!around[k] || g.d < around[k].d)) around[k] = { ...g, to: o.item.name, hid: !o.group.visible };
   }
 }
 function drawMeasures() {
@@ -807,22 +808,22 @@ function drawMeasures() {
     const b = boxOf(t), lo = b.min, hi = b.max, c = (x, y, z) => [x ? hi.x : lo.x, y ? hi.y : lo.y, z ? hi.z : lo.z], pts = [];
     for (const [p, q] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) pts.push(...c(p & 1, p & 2, p & 4), ...c(q & 1, q & 2, q & 4));
     seg(pts, 0xffb224, 0.5);
-    labels.push({ at: new THREE.Vector3((lo.x + hi.x) / 2, lo.y, lo.z), text: mm(hi.x - lo.x), color: AXC[0], cls: 'size' },
-      { at: new THREE.Vector3(hi.x, (lo.y + hi.y) / 2, lo.z), text: mm(hi.y - lo.y), color: AXC[1], cls: 'size' },
-      { at: new THREE.Vector3(hi.x, lo.y, (lo.z + hi.z) / 2), text: mm(hi.z - lo.z), color: AXC[2], cls: 'size' });
+    labels.push({ at: new THREE.Vector3((lo.x + hi.x) / 2, lo.y, lo.z), text: `X ${mm(hi.x - lo.x)}`, color: AXC[0], cls: 'size' },
+      { at: new THREE.Vector3(hi.x, (lo.y + hi.y) / 2, lo.z), text: `Y ${mm(hi.y - lo.y)}`, color: AXC[1], cls: 'size' },
+      { at: new THREE.Vector3(hi.x, lo.y, (lo.z + hi.z) / 2), text: `Z ${mm(hi.z - lo.z)}`, color: AXC[2], cls: 'size' });
     // the room on each side, or (while a row of the list is pointed at) the gaps to that one part
     const lines = hoverPair >= 0 && pairs[hoverPair]?.dirs ? Object.values(pairs[hoverPair].dirs).map((g) => g && { ...g, to: pairs[hoverPair].b.item.name }) : Object.values(around || {});
     const gp = [];
     for (const g of lines) {
       if (!g || g.d < 0.005) continue;
       gp.push(...g.a, ...g.b);
-      labels.push({ at: mid(g.a, g.b), text: mm(g.d), cls: 'gap', title: `to ${g.to}` });
+      labels.push({ at: mid(g.a, g.b), text: `gap ${mm(g.d)}`, cls: 'gap' });
     }
     if (gp.length) seg(gp, 0x4cc9f0, 1);
   }
   if (show.meas || tool) {
     const cp = [];
-    for (const m of cals()) { cp.push(...m.a, ...m.b); labels.push({ at: mid(m.a, m.b), text: mm2(Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2])), cls: 'cal' }); }
+    cals().forEach((m, i) => { cp.push(...m.a, ...m.b); labels.push({ at: mid(m.a, m.b), text: `${m.name || `#${i + 1}`} ` + mm2(Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2])), cls: 'cal' }); });
     if (calFrom && calTo) { cp.push(...calFrom, ...calTo); labels.push({ at: mid(calFrom, calTo), text: mm2(Math.hypot(calFrom[0] - calTo[0], calFrom[1] - calTo[1], calFrom[2] - calTo[2])), cls: 'cal live' }); }
     if (cp.length) seg(cp, 0xffb224, 1);
     if (calFrom) labels.push({ at: new THREE.Vector3(...calFrom), text: '●', cls: 'dot' });
@@ -834,7 +835,7 @@ function drawMeasures() {
 function placeLabels() {
   const el = $('#lay-labels'), key = labels.map((l) => `${l.cls}${l.text}`).join('|');
   if (key !== labelsFor) {
-    el.innerHTML = labels.map((l) => `<span class="${l.cls}"${l.color ? ` style="color:${l.color}"` : ''}${l.title ? ` title="${esc(l.title)}"` : ''}>${l.text}</span>`).join('');
+    el.innerHTML = labels.map((l) => `<span class="${l.cls}"${l.color ? ` style="color:${l.color}"` : ''}>${esc(l.text)}</span>`).join('');
     labelsFor = key;
   }
   const p = new THREE.Vector3();
@@ -868,12 +869,13 @@ function table() {
   $('#lay-gl').classList.toggle('cal', tool === 'caliper');
   if (el.hidden) return;
   let h = '<div class="mh"><b>Measurements</b><span class="muted">mm</span><span class="spacer"></span><button class="mini" id="lay-meas-copy" title="Copy all of this as text">Copy</button><button class="mini" id="lay-meas-x" title="Close">×</button></div>';
-  h += `<table><tr><th>Part</th><th style="color:${AXC[0]}">X</th><th style="color:${AXC[1]}">Y</th><th style="color:${AXC[2]}">Z</th></tr>${[...things.values()].filter((o) => o.group.visible).map((o) => { const s = boxOf(o).getSize(new THREE.Vector3()); return `<tr data-id="${o.item.id}" class="${o.item.id === selected ? 'sel' : ''}" title="Pick this part"><td><i style="background:${esc(o.item.color)}"></i>${esc(o.item.name)}</td><td>${mm(s.x)}</td><td>${mm(s.y)}</td><td>${mm(s.z)}</td></tr>`; }).join('')}</table>`;
+  h += `<table><tr><th>Part</th><th style="color:${AXC[0]}">X</th><th style="color:${AXC[1]}">Y</th><th style="color:${AXC[2]}">Z</th></tr>${[...things.values()].map((o) => { const s = boxOf(o).getSize(new THREE.Vector3()); return `<tr data-id="${o.item.id}" class="${o.item.id === selected ? 'sel' : ''}" title="Pick this part"><td><i style="background:${esc(o.item.color)}"></i>${esc(o.item.name)}</td><td>${mm(s.x)}</td><td>${mm(s.y)}</td><td>${mm(s.z)}</td></tr>`; }).join('')}</table>`;
   if (!t) h += '<p class="muted tip">Pick a part, here or in the view, to see the room around it.</p>';
   else if (around) {
     const bad = pairs.filter((p) => p.overlap);
     h += `<div class="gh">Room around ${esc(t.item.name)}</div>${bad.map((p) => `<div class="pv bad">overlaps ${esc(p.b.item.name)} by ${mm(p.overlap)}</div>`).join('')}
-      <div class="sides">${Object.keys(SIDE_WORD).map((k) => { const g = around[k]; return `<span><em>${SIDE_WORD[k]}</em><b>${g ? (g.d < 0.005 ? 'touching' : mm(g.d)) : 'open'}</b>${g ? `<small>${esc(g.to)}</small>` : ''}</span>`; }).join('')}</div>`;
+      <div class="sides">${Object.keys(SIDE_WORD).map((k) => { const g = around[k]; return `<span><em>${SIDE_WORD[k]}</em><b>${g ? (g.d < 0.005 ? 'touching' : mm(g.d)) : 'open'}</b>${g ? `<small>to ${esc(g.to)}${g.hid ? ' (hidden)' : ''}</small>` : ''}</span>`; }).join('')}</div>
+      <p class="muted tip">The gap from this part to the nearest part on each side. <b>open</b> means nothing is on that side.</p>`;
     const each = pairs.map((p, i) => ({ p, i, d: p.dirs ? Object.entries(p.dirs).filter(([, g]) => g) : [] })).filter((x) => x.d.length);
     if (each.length > 1) h += `<details class="each"${$('#lay-meas details.each')?.open ? ' open' : ''}><summary>Gap to each part</summary>${each.map(({ p, i, d }) => `<div class="pair" data-pair="${i}" title="Point here to see only these gaps in the view"><div class="pt"><i style="background:${esc(p.b.item.color)}"></i>${esc(p.b.item.name)}</div><div class="pv">${d.map(([k, g]) => `<span><em>${SIDE_WORD[k]}</em>${g.d < 0.005 ? 'touching' : mm(g.d)}</span>`).join('')}</div></div>`).join('')}</details>`;
   }
@@ -881,6 +883,7 @@ function table() {
   h += `<div class="gh">Caliper${list.length ? `<span class="spacer"></span><button class="mini" id="lay-cal-clear" title="Remove all caliper measurements">Clear</button>` : ''}</div>`;
   h += list.length ? list.map((m, i) => { const c = calText(m); return `<div class="cal"><input type="text" data-cal="${i}" value="${esc(m.name || '')}" placeholder="#${i + 1}: name it" spellcheck="false" autocomplete="off" aria-label="Name of this measurement"><b>${c.len}</b><button class="mini" data-del="${i}" title="Remove this measurement">×</button><small>${c.parts}</small></div>`; }).join('')
     : `<p class="muted tip">${tool ? 'Click two points on the parts. Clicks snap to corners.' : 'Turn on <b>Caliper</b> below, then click two points on the parts to measure between them.'}</p>`;
+  h += `<div class="key"><b>In the view</b><span><code class="k size">X 25</code> size of the picked part</span><span><code class="k gap">gap 0.2</code> space to the nearest part on that side</span><span><code class="k cal">#1 28.7</code> your caliper measurement</span></div>`;
   el.innerHTML = h;
 }
 /** The point a caliper click means: the nearest corner of the triangle that was hit when it is close on screen, else the spot itself. */
