@@ -7,7 +7,7 @@ Everything runs in your browser. Files are never uploaded.
 
 ## Demo: from photos to a printable part
 
-**[Watch the 2-minute demo video](docs/demo.mp4)** (no sound). It follows the sample job in
+**[▶ Watch the 2-minute demo](https://pantalok.github.io/caliper3d/demo.html)** (plays in the browser, no sound; the file is [docs/demo.mp4](docs/demo.mp4)). It follows the sample job in
 `samples/dustcollector`: a connector between a miter saw's dust port and a dust-collector hose.
 The chat answer in the video is a scripted example, not a live conversation.
 
@@ -44,6 +44,39 @@ node server.js ~/path/to/folder        # start the file list in a folder
 ```
 
 Options: `--port 9000`, `--no-open`. The local server only listens on `127.0.0.1`.
+
+### Install for the photo-to-STL workflow (chat and CAD)
+
+Measuring needs nothing more than the above. To have the Chat tab design a part and build its STL, set these up once:
+
+1. **A copy on your computer**, with Node.js 20 or newer:
+   ```sh
+   git clone https://github.com/pantalok/caliper3d.git
+   cd caliper3d
+   npm install
+   ```
+2. **The CAD engine**:
+   ```sh
+   npm run cad-engine
+   ```
+   This downloads the official OpenSCAD WebAssembly build from openscad.org (about 11 MB, one pinned version, verified
+   against a pinned SHA-256) into `vendor/openscad/`. Nothing is installed on your system and you do not need the
+   OpenSCAD app.
+3. **Claude Code, signed in.** Install it from https://claude.com/claude-code. If you are not signed in yet, the Chat tab
+   shows a **Sign in to Claude** button. The chat runs on your own Claude subscription; there is no API key to set up.
+4. **Start it**:
+   ```sh
+   node server.js samples/dustcollector      # the finished example
+   node server.js ~/photos/my-job            # or your own folder of photos
+   ```
+   In the page press **Open the job in this folder** (the sample) or **Start a job from N photos here** (a new folder).
+5. **Make a part.** In the Chat tab set **Can** to **Edit + build CAD files** and ask, for example
+   *"Make the two fit-test rings from my notes"*. The OpenSCAD source and the STL appear in the job's `design/` folder.
+   Click the STL link under the answer to check it in the 3D view, then open the STL in your slicer (Cura and the like).
+
+If *build CAD files* is greyed out, step 2 has not been run in this copy; if Chat says it needs Claude Code, step 3 is
+missing. Restart the server after either. HEIC photos (iPhone) are read on a Mac only; on other systems convert them to
+JPG first.
 
 The **Sample** button opens a 60 x 40 x 10 mm plate with a 12 mm hole for trying the tools.
 
@@ -107,7 +140,7 @@ double-click a line to type what it really measures: it becomes a known length a
 
 For designing a part that has to fit real objects you photographed, for example a hose connector.
 
-**Try it on the sample job:** `node server.js samples/dustcollector` opens a finished example, a connector between a
+**Try it on the sample job:** `node server.js samples/dustcollector`, then **Open the job in this folder**: a finished example, a connector between a
 miter saw's dust port and a dust-collector hose: ten photos with the parts boxed and sized, notes, the assembly, and in
 `design/` the OpenSCAD files and STLs of the two fit-test rings that came out of it.
 

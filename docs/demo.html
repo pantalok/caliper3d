@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caliper3D demo: from photos to a printable part</title>
+<meta name="description" content="Two-minute demo of Caliper3D: mark up photos of real parts, say what you want, and get an STL to print.">
+<meta property="og:title" content="Caliper3D demo: from photos to a printable part">
+<meta property="og:type" content="video.other">
+<meta property="og:image" content="demo/7-stl.jpg">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0f1218; color: #e8ebf0; font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 30px; margin: 0 0 6px; color: #ffb224; }
+  h2 { font-size: 20px; margin: 40px 0 6px; }
+  p { margin: 6px 0 14px; color: #b6bfcc; }
+  a { color: #6cc4ff; }
+  video, img { width: 100%; height: auto; display: block; border: 1px solid #2a313c; border-radius: 8px; background: #0b0d11; }
+  ol { list-style: none; padding: 0; margin: 0; counter-reset: step; }
+  li { counter-increment: step; margin-top: 30px; }
+  li h3 { font-size: 17px; margin: 0 0 4px; }
+  li h3::before { content: counter(step) ". "; color: #ffb224; }
+  code { background: #1a1f28; padding: 1px 6px; border-radius: 4px; font-size: 14px; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 14px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Caliper3D: from photos to a printable part</h1>
+  <p>Mark up photos of the real parts, say what you want, and let the chat build the CAD file. Two minutes, no sound.</p>
+  <video controls playsinline preload="metadata" poster="demo/7-stl.jpg" src="demo.mp4"></video>
+  <p class="links"><a href="https://github.com/pantalok/caliper3d#install-for-the-photo-to-stl-workflow-chat-and-cad">Install and start</a><a href="https://github.com/pantalok/caliper3d">Source on GitHub</a><a href="./">Open the measuring app in the browser</a></p>
+  <p>The video follows the sample job in <code>samples/dustcollector</code>: a connector between a miter saw's dust port and a dust-collector hose. The chat answer in it is a scripted example, not a live conversation.</p>
+
+  <h2>The steps</h2>
+  <ol>
+    <li><h3>Notes</h3><p>Start a job on a folder of photos and write what you want made, in your own words.</p><img src="demo/1-notes.jpg" alt="The Notes tab with a short description of the part" loading="lazy"></li>
+    <li><h3>Photos</h3><p>Box each real part, name it, then drag across what you measured and type the size on the photo.</p><img src="demo/2-photo-sizes.jpg" alt="A photo with a boxed part and two typed sizes" loading="lazy"></li>
+    <li><h3>Other views</h3><p>On another photo pick the part you already named and reuse its sizes with a click.</p><img src="demo/3-reuse.jpg" alt="A second photo with both parts boxed and a reused size" loading="lazy"></li>
+    <li><h3>Tidy up</h3><p>Crop to what matters; turn and undo are next to it.</p><img src="demo/4-crop.jpg" alt="The same photo cropped to the two parts" loading="lazy"></li>
+    <li><h3>Assembly</h3><p>Add the piece to make and show how it meets each part: over, inside or end to end. The cross-section sketch is your check.</p><img src="demo/5-assembly.jpg" alt="The Assembly tab with a connector joined to both parts and a cross-section sketch" loading="lazy"></li>
+    <li><h3>Chat</h3><p>Ask for the part. You choose what the chat may do: read only, edit notes, build CAD files, search the web.</p><img src="demo/6-chat.jpg" alt="The Chat tab with an answer listing the STL files it built" loading="lazy"></li>
+    <li><h3>STL</h3><p>Open the STL it built in the 3D view, check the sizes, then slice and print it.</p><img src="demo/7-stl.jpg" alt="The built ring shown in the 3D view" loading="lazy"></li>
+  </ol>
+</main>
+</body>
+</html>

@@ -315,7 +315,7 @@
     <button id="help-close" title="Close (Esc)" aria-label="Close help">×</button>
   </header>
   <nav id="help-nav">
-    <a href="#" data-go="h-ai">Box brief: start here</a><a href="#" data-go="h-open">Open</a><a href="#" data-go="h-3d">3D view</a><a href="#" data-go="h-measure">3D measure</a><a href="#" data-go="h-align">Straight distances</a><a href="#" data-go="h-display">Grid &amp; display</a><a href="#" data-go="h-2d">2D picture</a><a href="#" data-go="h-job">Job</a><a href="#" data-go="h-keys">All keys</a>
+    <a href="#" data-go="h-ai">Box brief: start here</a><a href="#" data-go="h-open">Open</a><a href="#" data-go="h-3d">3D view</a><a href="#" data-go="h-measure">3D measure</a><a href="#" data-go="h-align">Straight distances</a><a href="#" data-go="h-display">Grid &amp; display</a><a href="#" data-go="h-2d">2D picture</a><a href="#" data-go="h-job">Job</a><a href="#" data-go="h-setup">Set up chat &amp; CAD</a><a href="#" data-go="h-keys">All keys</a>
   </nav>
   <div id="help-body">
     <p id="help-none" class="muted" hidden>Nothing matches that search.</p>
@@ -440,11 +440,24 @@
         <li><b>⧉ Float</b> at the top right of Notes, Assembly or Chat opens it as a window over the photo: drag its title bar to move it, its corner to resize it, <b>Dock</b> to put it back. <b>Show all at once</b> under the tabs opens all three; the same button collapses them back into tabs.</li>
         <li><b>Chat</b> tab: ask Claude what is missing or unclear. It reads the brief, sizes and photos as they are now, and uses the Claude sign-in on this computer (your own subscription). <b>+ Add to notes</b> under an answer copies it into Notes. Under the message box, <b>Model</b> picks which Claude model answers, and <b>Can</b> sets what it may do: <i>Read only</i>, <i>Edit notes and folder</i> (it can rewrite your Notes, with <b>Undo notes change</b> under the answer, and write files into a <code>design</code> folder inside the job's folder) also <i>search the web</i>, or also <i>build CAD files</i>: it writes an OpenSCAD design in that folder and builds it into an STL you can open here (the link under the answer; <b>◂ Back to job photos</b> returns, and a floated Chat or Notes window stays on top meanwhile) and then slice in Cura. It can never change your photos or run programs of its own.</li>
         <li><b>Assembly</b> tab: every part from the photos is a card. <b>+ Piece to make</b> adds a card for what you want designed. Drag from a card's <b>●</b> to another card to connect them, then pick how they meet: one goes over the other, one goes inside the other, or end to end. Click a connection to change or remove it. <b>⟳</b> on a card turns its picture and <b>n/N ▸</b> shows another photo of that part. Put the cards in the order the pieces go, left to right: the <b>cross-section preview</b> at the bottom redraws to scale from the typed diameters (grey = existing, amber = piece to make) and says what fits over or inside what. It is also saved in the package as <code>assembly.png</code>.</li>
-        <li><b>What you want made</b> goes in the box on the left, in your own words, using the part names. The list under it only shows what you marked; <b>✎</b> renames a part and <b>×</b> removes it with its boxes and sizes.</li>
+        <li>The list on the left only shows what you marked on the photos; <b>✎</b> renames a part and <b>×</b> removes it with its boxes and sizes.</li>
         <li><b>Sizes</b> go on a photo: pick <b>Size</b> (<kbd>D</kbd>), drag across the thing you measured, type the size and what it is, e.g. <code>58.4 mm outer diameter</code>. It is added to that part's list. <b>Arrow</b> (<kbd>W</kbd>) and <b>Box</b> (<kbd>B</kbd>) point out features in your own words.</li>
         <li><b>Photos</b>: pick one in the strip (<kbd>←</kbd> <kbd>→</kbd>), tick the parts it shows, choose the kind of view, crop, turn and mark it up. Photos you leave out are skipped.</li>
         <li><b>Build package for the AI…</b> writes a zip into the folder with <code>BRIEF.md</code>, <code>job.json</code> and the prepared photos. Give that zip to the AI.</li>
         <li>Typed sizes are what the AI is told to trust. Sizes scaled from a photo are marked as estimates.</li>
+      </ul>
+    </section>
+
+    <section id="h-setup"><h3>Set up: chat and building CAD files</h3>
+      <p>Measuring and the job workflow need nothing extra. The <b>Chat</b> tab and making STL files need the three things below, once. Everything stays on your computer except what the chat sends to Claude when you ask.</p>
+      <ul>
+        <li><b>1. Run Caliper3D from a copy on your computer</b> (Node.js 20 or newer): <code>git clone https://github.com/pantalok/caliper3d.git</code>, then in that folder <code>npm install</code>.</li>
+        <li><b>2. Get the CAD engine</b>: <code>npm run cad-engine</code>. It downloads the official OpenSCAD WebAssembly build from openscad.org (about 11 MB, one fixed version, checked against a fixed checksum) into <code>vendor/openscad</code>. Nothing is installed on your system; you do not need the OpenSCAD app.</li>
+        <li><b>3. Claude Code, signed in</b>: install it from <code>claude.com/claude-code</code>. If you are not signed in, the Chat tab shows a <b>Sign in to Claude</b> button. The chat runs on your own Claude subscription; no API key.</li>
+        <li><b>Start</b>: <code>node server.js path/to/your/photo-folder</code>, or <code>node server.js samples/dustcollector</code> to try the finished example first. Then press <b>Start a job from N photos here</b>, or <b>Open the job in this folder</b> for a folder that already has one.</li>
+        <li><b>Make a part</b>: in Chat set <b>Can</b> to <b>Edit + build CAD files</b> and ask for it, e.g. “Make the two fit-test rings from my notes”. It writes an OpenSCAD file and the STL into the job's <code>design</code> folder. Click the STL link under the answer to check it in the 3D view, then open that STL in your slicer.</li>
+        <li><b>If “build CAD files” is greyed out</b>, step 2 has not been run in this copy. <b>If Chat says it needs Claude Code</b>, step 3 is missing. Restart the server after either.</li>
+        <li><b>What the chat can touch</b>: only your Notes and the <code>design</code> folder, and only at the level you pick. Never your photos, never other folders, and it cannot run programs of its own.</li>
       </ul>
     </section>
 

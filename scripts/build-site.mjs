@@ -15,6 +15,8 @@ const copy = (from, to) => {
 fs.rmSync(dist, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'public'), dist, { recursive: true });
 copy(path.join(root, 'samples/plate-with-hole.stl'), 'samples/plate-with-hole.stl');
+// The demo page: the video and its step pictures, playable straight from the hosted site (demo.html).
+for (const f of ['demo.html', 'demo.mp4', ...fs.readdirSync(path.join(root, 'docs/demo')).map((n) => `demo/${n}`)]) copy(path.join(root, 'docs', f), f);
 
 for (const f of ['build/three.module.js', 'build/three.core.js', 'examples/jsm/controls/OrbitControls.js', 'examples/jsm/loaders/STLLoader.js', 'LICENSE']) copy(nm(`three/${f}`), `vendor/three/${f}`);
 for (const f of ['build/index.module.js', 'LICENSE']) copy(nm(`three-mesh-bvh/${f}`), `vendor/three-mesh-bvh/${f}`);
