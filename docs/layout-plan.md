@@ -34,7 +34,7 @@ chat, so nothing is entered twice.
 | 4 | Marks on parts: openings, holes, keep-clear | done | `layout-save-6-marks` |
 | 5 | Print check: fits the bed, lies flat, overhangs, thinnest wall | done | `layout-save-7-print-check` |
 | 6 | Versions of each part the chat builds | done | `layout-save-8-versions` |
-| 7 | Caliper follows a moved part; measurements panel beside the view | planned | |
+| 7 | Caliper follows a moved part; measurements panel beside the view | done | `layout-save-9-follow-dock` |
 
 ## Ideas kept for later
 

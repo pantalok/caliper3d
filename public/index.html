@@ -222,7 +222,6 @@
           <button id="lay-snap" class="toggle on" title="Dragged parts land on whole millimetres. Hold Alt while dragging to place freely">Snap 1 mm</button>
         </div>
         <div id="lay-labels" aria-hidden="true"></div>
-        <div id="lay-meas" hidden></div>
         <div id="lay-fit" hidden></div>
         <div id="lay-hint" hidden>Drag the part to move it · Shift-drag lifts it</div>
         <div id="lay-cut" class="floatbar" role="toolbar" aria-label="Look inside">
@@ -235,6 +234,7 @@
         <div id="lay-empty" class="empty"><div class="empty-card"><strong>Build around the parts you have</strong><span>1. Drop the 3D files of the real parts here (STL or STEP): a board, an antenna, a battery.</span><span>2. Put them where they should sit.</span><span>3. Ask the chat for the box or mount that fits them, and see it here.</span></div></div>
        </div>
       </div>
+      <div id="lay-meas" hidden></div>
     </div>
     <div id="partbar" class="only-job" role="toolbar" aria-label="Parts: pick one, then drag a box around it in the photo"></div>
     <button id="crop-note" class="only-2d" hidden title="Remove the crop and show the whole picture again. Everything drawn stays in place">Cropped · show whole picture</button>
@@ -546,7 +546,7 @@
         <li><b>X-ray</b> (<kbd>X</kbd>) makes the parts see-through. Pick a part and it stays solid while the others stay see-through, so you see a board inside its box without hiding anything. Pointing at a part in a list lights it up in the view.</li>
         <li>With <b>Measurements</b> on and no part picked, <b>How the parts sit together</b> lists every two parts that are close: overlapping, touching, or their tightest gap. Gaps smaller than the number you set (0.3 mm to start with) are red, in the list and in the view: a printed part needs some play to go in.</li>
         <li><b>Measurements</b> opens a list with the size of every part. Pick a part (in the list or the view) and the view shows its size and the room on each of its six sides, with the list saying which part each side meets. <b>Gap to each part</b> lists the gaps one neighbour at a time; point at one to see only those in the view. <b>Copy</b> copies it all as text.</li>
-        <li><b>Caliper</b> measures by hand: click two points on the parts and the distance stays in the view and in the list, with its X, Y and Z parts. Clicks snap to corners. Use <b>Cut open</b> to reach inside. Name a measurement in the list, <b>×</b> removes it, <kbd>Esc</kbd> stops measuring. The chat is told your caliper measurements. They stay where you clicked if you move a part afterwards.</li>
+        <li><b>Caliper</b> measures by hand: click two points on the parts and the distance stays in the view and in the list, with its X, Y and Z parts. Clicks snap to corners. Use <b>Cut open</b> to reach inside. Name a measurement in the list, <b>×</b> removes it, <kbd>Esc</kbd> stops measuring. The chat is told your caliper measurements. Each end stays on the part you clicked, so a measurement follows when you move a part.</li>
         <li><b>Undo</b> (<kbd>⌘Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd>) takes back any change to the layout; <kbd>Delete</kbd> removes the selected part from the layout (its file stays).</li>
         <li><b>⌂ Home</b> goes back to the starting view with everything in it; <b>Fit</b> brings everything into view without turning.</li>
         <li><b>Cut open</b> slices the 3D view along a flat plane so you can look inside; cut faces are filled in each part's colour. Choose <b>Top</b> (the XY plane), <b>Front</b> (XZ) or <b>Side</b> (YZ), move the cut with the slider or type the position, and <b>Flip</b> keeps the other side. <b>Off</b> shows it whole again.</li>

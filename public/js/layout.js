@@ -783,7 +783,7 @@ function live() {
   const turned = (t.item.rot || []).some((r) => Math.abs(r) > 1e-6);
   for (const inp of document.querySelectorAll('#lay-sel [data-corner]')) if (document.activeElement !== inp) inp.value = Math.round(b.min.getComponent(+inp.dataset.corner) * 100) / 100;
   const fit = hit.length ? `<p class="bad">Overlaps ${hit.map((c) => `${esc(nameOf(c.a === selected ? c.b : c.a))} by ${mm(c.depth)} mm`).join(', ')}</p>`
-    : room ? `<div class="sub" title="How far it can go each way before it meets another part (or the floor, going down)">Room around it (mm)</div><div class="room">${SIDES.map(([d, l]) => `<span><i>${l}</i><b>${room[d] === null ? 'open' : room[d] < 0.005 ? 'touches' : mm(room[d])}</b></span>`).join('')}</div>` : '';
+    : room && !show.meas ? `<div class="sub" title="How far it can go each way before it meets another part (or the floor, going down)">Room around it (mm)</div><div class="room">${SIDES.map(([d, l]) => `<span><i>${l}</i><b>${room[d] === null ? 'open' : room[d] < 0.005 ? 'touches' : mm(room[d])}</b></span>`).join('')}</div>` : '';
   el.innerHTML = `<dl><dt>Size</dt><dd>${mm(t.size.x)} × ${mm(t.size.y)} × ${mm(t.size.z)} mm</dd>${turned ? `<dt title="The space it takes up as it is turned now, along X, Y and Z">As turned</dt><dd>${mm(b.max.x - b.min.x)} × ${mm(b.max.y - b.min.y)} × ${mm(b.max.z - b.min.z)} mm</dd>` : ''}</dl>${fit}`;
 }
 function removeSelected() {
@@ -959,6 +959,7 @@ window.addEventListener('keydown', (e) => {
 // drawn; the panel lists the same and, on request, the gap to each other part. The caliper is for anything else:
 // click two points on the parts and the distance stays in the view and in the list.
 const show = { meas: false };
+let calPin = null;
 let tool = null, calFrom = null, calTo = null; // the caliper: on or off, its first point, and where the pointer is now
 let pairs = [], around = null, hoverPair = -1, labels = [], labelsFor = null;
 let near = [], hoverNear = -1; // every two parts that sit close: { a, b, overlap } or { a, b, touch, g: their tightest open gap }
@@ -968,6 +969,15 @@ const AXC = ['#ff6b6b', '#51cf66', '#5c9dff'];
 const SIDE_WORD = { '-x': '−X', '+x': '+X', '-y': '−Y', '+y': '+Y', '-z': 'below', '+z': 'above' };
 const cals = () => { const sc = host.job().scene; return (sc.measures ||= []); };
 const mm2 = (v) => String(Math.round(v * 100) / 100);
+/** An end of a caliper measurement stays on the part it was clicked on: { id, p } with p in the part's own coordinates. */
+const pin = (hit, world) => ({ id: hit.id, p: new THREE.Vector3(...world).applyMatrix4(poseMatrix(item(hit.id)).invert()).toArray().map((x) => Math.round(x * 1e3) / 1e3) });
+/** Bring every caliper measurement to where its parts are now. */
+function calSync() {
+  for (const m of cals()) for (const [k, at] of [['a', m.ia], ['b', m.ib]]) {
+    const it = at && item(at.id);
+    if (it) m[k] = new THREE.Vector3(...at.p).applyMatrix4(poseMatrix(it)).toArray().map((x) => Math.round(x * 1e3) / 1e3);
+  }
+}
 /** The picked part against every other part, hidden ones too (hiding a lid to look inside must not change the numbers): the gap to each, and the nearest thing on each of its six sides. */
 function measurePairs() {
   pairs = [];
@@ -1011,6 +1021,7 @@ function pairsOf(t) {
 function drawMeasures() {
   if (!gl) return;
   if (!gl.dims) { gl.dims = new THREE.Group(); gl.scene.add(gl.dims); }
+  calSync();
   for (const o of [...gl.dims.children]) { gl.dims.remove(o); o.geometry.dispose(); o.material.dispose(); }
   labels = [];
   const seg = (pts, color, opacity = 0.9) => {
@@ -1291,10 +1302,10 @@ function snapPoint(hit) {
 function caliperClick(hit) {
   if (!hit) return;
   const p = snapPoint(hit);
-  if (!calFrom) calFrom = p;
+  if (!calFrom) { calFrom = p; calPin = pin(hit, p); }
   else {
-    if (Math.hypot(p[0] - calFrom[0], p[1] - calFrom[1], p[2] - calFrom[2]) > 1e-3) { cals().push({ a: calFrom, b: p, name: '' }); host.dirty(); }
-    calFrom = calTo = null;
+    if (Math.hypot(p[0] - calFrom[0], p[1] - calFrom[1], p[2] - calFrom[2]) > 1e-3) { cals().push({ a: calFrom, b: p, ia: calPin, ib: pin(hit, p), name: '' }); host.dirty(); }
+    calFrom = calTo = calPin = null;
   }
   drawMeasures();
   table();
@@ -1447,6 +1458,7 @@ export async function packLayout() {
   await sync();
   if (!things.size) return [];
   checkFit();
+  calSync();
   const { md, scad } = describe(), enc = new TextEncoder();
   return [{ name: 'LAYOUT.md', data: enc.encode(md) }, { name: 'layout.scad', data: enc.encode(scad) }, { name: 'layout.png', data: await picture() }];
 }
