@@ -743,12 +743,19 @@ function list() {
   $('#lay-found-box summary').textContent = `${loose.length} more 3D file${loose.length > 1 ? 's' : ''} in this folder`;
   $('#lay-found').innerHTML = loose.map((f) => `<li><span class="nm" title="${esc(f)}">${esc(f)}</span><button class="mini" data-file="${esc(f)}">Add</button></li>`).join('');
   const it = item(selected);
-  // how to move a part is said in the view until it is done, not hidden in a manual
-  const free = all.some((i) => !i.lock && things.has(i.id));
-  $('#lay-hint').hidden = it ? !!it.lock : !free;
-  $('#lay-hint').textContent = it ? 'Drag the part to move it · Shift-drag lifts it · more ways in the panel on the left' : 'Click a part to pick it, then drag it into place';
+  hintNow();
   fitChip();
   steps();
+}
+/** The line at the top of the view: how to move a part, or why the picked part cannot be seen. */
+function hintNow() {
+  const it = item(selected), t = thing(), el = $('#lay-hint');
+  // a part that is wholly in the half that Cut open takes away is not gone: say so, or it looks like it vanished
+  const b = t && cut.on ? boxOf(t) : null, gone = !!b && [0, 1, 2, 3, 4, 5, 6, 7].every((i) => cutHides(new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z)));
+  const free = items().some((i) => !i.lock && things.has(i.id));
+  el.classList.toggle('warn', gone);
+  el.hidden = gone ? false : it ? !!it.lock : !free;
+  el.textContent = gone ? `${it.name} is in the part of the view that Cut open takes away. Set Cut open to Off, or move the cut, to see it.` : it ? 'Drag the part to move it · Shift-drag lifts it · more ways in the panel on the left' : 'Click a part to pick it, then drag it into place';
 }
 /** The panel for the picked part. Rebuilt only when another part is picked, so typing in it is never interrupted. */
 function detail() {
@@ -785,6 +792,7 @@ function detail() {
 const SIDES = [['-x', '−X'], ['+x', '+X'], ['-y', '−Y'], ['+y', '+Y'], ['-z', 'below'], ['+z', 'above']];
 /** The numbers of the picked part that change as it moves. */
 function live() {
+  hintNow();
   const t = thing(), el = $('#lay-live');
   if (!t || !el) return;
   const b = boxOf(t), hit = clashes.filter((c) => c.a === selected || c.b === selected);
@@ -1498,7 +1506,7 @@ export async function adopt(files, ask = '') {
 // --------------------------------------------------------------------- api
 export function init(h) {
   host = h;
-  initCut({ gl: () => gl, things, allBox: () => allBox(), refresh: () => apply(), refit: () => { resize(); look('same'); } });
+  initCut({ gl: () => gl, things, allBox: () => allBox(), refresh: () => { apply(); hintNow(); }, refit: () => { resize(); look('same'); } });
 }
 /** The job was closed or another one opened: forget every part. */
 export function reset() {
