@@ -30,7 +30,7 @@ chat, so nothing is entered twice.
 | – | X-ray, tight gaps in red, how parts sit together | done | `layout-save-2-xray` |
 | 1 | One part list: a part on the photos and its 3D shape are the same part | done | `layout-save-3-one-list` |
 | 2 | Stand-in block from sizes, for a part with no 3D file | done | `layout-save-4-blocks` |
-| 3 | Measured by hand versus the 3D model | planned | |
+| 3 | Measured by hand versus the 3D model | done | `layout-save-5-hand-vs-model` |
 | 4 | Marks on parts: openings, holes, keep-clear | planned | |
 | 5 | Print check: fits the bed, lies flat, overhangs | planned | |
 | 6 | Versions of each part the chat builds | planned | |

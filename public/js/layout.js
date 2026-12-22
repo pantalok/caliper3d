@@ -87,6 +87,22 @@ function blockShape({ shape, size: [x, y, z] }) {
   g.dispose(); flat.dispose();
   return pos;
 }
+/**
+ * A hand-measured size against the 3D model: which of the model's three overall sizes it agrees with, if any.
+ * Only sizes that are named as an overall size (length, width, height, thickness, diameter) are expected to agree;
+ * others (a hole spacing, a plug) get a tick when they happen to match and no remark when they do not.
+ * Returns { ok: 'X' } | { off: text } | null.
+ */
+function handVsModel(d, size) {
+  const v = toMm(d.value);
+  if (!(v > 0)) return null;
+  const s = [size.x, size.y, size.z], tol = (m) => Math.max(0.5, m * 0.02), near = s.map((m, i) => ({ i, m, e: Math.abs(m - v) })).sort((a, b) => a.e - b.e)[0];
+  if (near.e <= tol(near.m)) return { ok: 'XYZ'[near.i], m: near.m };
+  if (!/length|long|width|wide|height|tall|high|thick|diam|outer|overall/i.test(d.label)) return null;
+  // the same number in another unit is a model saved in the wrong unit, not a wrong measurement
+  for (const [k, u] of [[25.4, 'inches'], [10, 'cm'], [0.1, 'a tenth'], [1000, 'metres'], [1 / 25.4, 'inches read as mm']]) if (s.some((m) => Math.abs(m * k - v) <= tol(v))) return { off: `model looks ${k > 1 ? `${k}× too small` : `${Math.round(1 / k * 10) / 10}× too big`}: check “File is in” under More`, unit: true };
+  return { off: `model: ${s.map(mm).join(' × ')}` };
+}
 let blockFor = null; // what the open form is for: { part } a part of the photos, { item } a block to change, or {} a new one
 function openBlock(target = {}) {
   blockFor = target;
@@ -740,7 +756,7 @@ function detail() {
   const link = pp.length && it.role !== 'make' ? `<label class="pick" title="Is this the 3D shape of a part you boxed on the photos? Then both share one name and colour, and its hand-measured sizes are shown here">On the photos it is <select id="lay-link"><option value="">not on the photos</option>${pp.map((p) => `<option value="${p.id}"${it.part === p.id ? ' selected' : ''}${it.part !== p.id && items().some((i) => i.part === p.id) ? ' disabled' : ''}>${esc(p.name || 'Unnamed part')}</option>`).join('')}</select></label>` : '';
   el.innerHTML = `<h3>Selected part</h3>
     <input id="lay-name" type="text" spellcheck="false" autocomplete="off" value="${esc(it.name)}" aria-label="Name of this part" title="The name you and the chat use for this part">
-    ${link}${hand.length ? `<div class="sub" title="Typed by you on the photos, from the real object">Measured by hand</div><ul class="hand" id="lay-hand">${hand.map((d) => `<li><b>${esc(d.value)}</b> ${esc(d.label)}</li>`).join('')}</ul>` : ''}
+    ${link}${hand.length ? `<div class="sub" title="Typed by you on the photos, from the real object">Measured by hand</div><ul class="hand" id="lay-hand">${hand.map((d) => { const t = things.get(it.id), c = t && !it.block ? handVsModel(d, t.size) : null; return `<li><b>${esc(d.value)}</b> ${esc(d.label)}${c ? (c.ok ? `<span class="ok" title="The 3D model is ${mm2(c.m)} mm along its ${c.ok}: it agrees with your measurement">✓ model ${c.ok}</span>` : `<span class="off" title="The 3D model does not have this size. Either the model is of a different version of the part, or it is saved in another unit, or the measurement is of something else">≠ ${esc(c.off)}</span>`) : ''}</li>`; }).join('')}</ul>` : ''}
     <div id="lay-live"></div>
     <label class="check" title="A locked part cannot be moved by dragging, sliding or the arrow keys"><input type="checkbox" id="lay-lock"${it.lock ? ' checked' : ''}> Lock in place</label>
     ${move}
@@ -1167,7 +1183,8 @@ function describe() {
   if (blocks.length) L.push(`${blocks.map((t) => `**${t.item.name}**`).join(', ')} ${blocks.length > 1 ? 'are stand-in blocks' : 'is a stand-in block'}: I have no 3D file, so a plain ${blocks.length > 1 ? 'box or cylinder' : blocks[0].item.block.shape === 'cyl' ? 'cylinder' : 'box'} of the size I measured stands in for the real shape. The outer size is right; plugs, buttons and rounded corners are not shown. Ask me where they are if it matters.`, '');
   const linked = have.filter((t) => ppart(t.item.part));
   if (linked.length) L.push(`${linked.map((t) => `**${t.item.name}**`).join(', ')} ${linked.length > 1 ? 'are' : 'is'} also on my photos under the same name: BRIEF.md has the sizes I measured by hand on ${linked.length > 1 ? 'them' : 'it'}. Where a hand measurement and the 3D model disagree, tell me.`, '');
-  L.push('The space a part takes up is the box around it. The real shape is usually smaller in places (see the picture): ask me before relying on a detail you cannot see, such as which side a plug goes in.', '');
+  for (const t of linked) for (const d of ppart(t.item.part).dims) { const c = !t.item.block && d.value.trim() ? handVsModel(d, t.size) : null; if (c?.off) L.push(`- **Check:** I measured ${d.value} for “${d.label}” on ${t.item.name}, but its 3D model is ${mm(t.size.x)} × ${mm(t.size.y)} × ${mm(t.size.z)} mm. Trust my hand measurement and ask me which is right.`); }
+  L.push('', 'The space a part takes up is the box around it. The real shape is usually smaller in places (see the picture): ask me before relying on a detail you cannot see, such as which side a plug goes in.', '');
   L.push('## Parts being designed', '');
   if (make.length) table(make, true); else L.push('None yet.', '');
   L.push('## How it fits right now', '');
