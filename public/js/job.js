@@ -5,7 +5,7 @@
 import { state as pic, hooks, openImage, setTool, setMode, rotate, uncrop, renderSaved, changed as picChanged, is2D, remove as picRemove, toScreen, amend, splitSize } from './image2d.js';
 import { showBrief } from './brief.js';
 import { init as initAssist, reset as resetAssist, renderNotes, renderChat } from './assist.js';
-import { init as initLayout, reset as resetLayout, render as renderLayout, packLayout, adopt as adoptLayout } from './layout.js';
+import { init as initLayout, reset as resetLayout, render as renderLayout, packLayout, adopt as adoptLayout, focusPart } from './layout.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -178,7 +178,9 @@ function renderParts() {
   $('#parts').innerHTML = job.parts.map((p) => {
     const n = photosOf(p.id).length;
     const sizes = p.dims.filter((d) => d.value.trim()).map((d) => `<li data-dim="${d.id}" title="Click to retype this size or say what it measures"><b>${esc(d.value)}</b> ${esc(d.label)}</li>`).join('');
-    return `<li data-id="${p.id}"><div class="phead"><i class="dot" style="background:${color(p.id)}"></i><span class="pn">${esc(p.name) || 'Unnamed part'}</span><button class="x" data-act="rename" title="Rename this part" aria-label="Rename">✎</button><button class="x" data-act="del-part" title="Remove this part, its boxes and its sizes" aria-label="Remove">×</button></div><div class="cnt muted">${n ? `on ${n} photo${n > 1 ? 's' : ''}` : 'not boxed on any photo yet'}${sizes ? '' : ' · no sizes yet'}</div>${sizes ? `<ul class="sizes">${sizes}</ul>` : ''}</li>`;
+    const in3d = job.scene?.items?.some((i) => i.part === p.id), any3d = job.scene?.items?.length > 0;
+    const to3d = p.role === 'make' || (!in3d && !any3d) ? '' : `<button class="to3d" data-act="to3d" title="${in3d ? 'Show this part in the 3D layout' : 'Give this part a 3D shape in the layout: a file, or a block from its sizes'}">${in3d ? 'in the 3D layout ▸' : 'add its 3D shape ▸'}</button>`;
+    return `<li data-id="${p.id}"><div class="phead"><i class="dot" style="background:${color(p.id)}"></i><span class="pn">${esc(p.name) || 'Unnamed part'}</span><button class="x" data-act="rename" title="Rename this part" aria-label="Rename">✎</button><button class="x" data-act="del-part" title="Remove this part, its boxes and its sizes" aria-label="Remove">×</button></div><div class="cnt muted">${n ? `on ${n} photo${n > 1 ? 's' : ''}` : 'not boxed on any photo yet'}${sizes ? '' : ' · no sizes yet'}</div>${to3d}${sizes ? `<ul class="sizes">${sizes}</ul>` : ''}</li>`;
   }).join('');
   }
 /** What an AI would still have to guess about a part, judged from the names of its sizes. */
@@ -801,6 +803,9 @@ $('#parts').addEventListener('click', (e) => {
     const n = photosOf(p.id).length;
     if ((n || p.dims.length) && !confirm(`Remove “${p.name || 'Unnamed part'}”? Its boxes and sizes on ${n} photo${n === 1 ? '' : 's'} go too.`)) return;
     removePart(p);
+  } else if (act === 'to3d') {
+    setView('layout');
+    focusPart(p.id);
   } else if (act === 'rename') {
     const v = prompt('Name of this part', p.name);
     if (v === null || !v.trim()) return;
@@ -1067,6 +1072,10 @@ initAssist({
 });
 initLayout({
   job: () => job, dir: () => dir, dirty, toast, busy,
+  parts: () => job?.parts || [],
+  partsShown: () => renderParts(),
+  /** The layout renamed a part that is also on the photos, or tied a shape to one. */
+  partsChanged: () => { giveColors(); dirty(); renderAll(); if (pic.store) picChanged(); },
   /** 3D files in the job folder as they are now (the chat may have built new ones). */
   refresh: async () => { const j = await (await fetch(`api/pics?dir=${encodeURIComponent(dir)}`)).json(); return (models = j.models || []); },
   measure: (path) => document.dispatchEvent(new CustomEvent('caliper-open-model', { detail: { path } })),

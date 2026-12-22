@@ -44,6 +44,26 @@ const stampOf = (it) => `${it.file}|${it.unit}|${it.rev || 0}`; // when this cha
 const shownNow = (it) => (solo ? it.id === solo : !it.hidden);
 const mm = (v) => String(Math.round(v * 10) / 10);
 
+// A part boxed on the photos and its 3D shape in the layout are one part: one name, one colour, wherever it is shown.
+// The item in the layout points at the part of the photos with item.part.
+const pparts = () => host.parts?.() || [];
+const ppart = (id) => pparts().find((p) => p.id === id);
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const shapeless = () => pparts().filter((p) => p.role !== 'make' && !items().some((i) => i.part === p.id)); // on the photos, not in the layout yet
+function linkParts() {
+  const taken = new Set(items().map((i) => i.part).filter(Boolean));
+  for (const it of items()) {
+    if (it.part && !ppart(it.part)) delete it.part;
+    if (!it.part && !it.nolink && it.role !== 'make') { // the same name on the photos: the same part
+      const p = pparts().find((q) => !taken.has(q.id) && q.name.trim() && same(q.name, it.name));
+      if (p) { it.part = p.id; taken.add(p.id); }
+    }
+    const p = it.part && ppart(it.part);
+    if (p) { if (p.name.trim()) it.name = p.name.trim(); if (p.color) it.color = p.color; }
+  }
+}
+let linkTo = null; // the part of the photos that the next added file is the shape of
+
 // ------------------------------------------------------------------ scene
 function setup() {
   if (gl) return;
@@ -363,6 +383,7 @@ function sync() {
       if (!it || t.loaded !== stampOf(it)) drop(id);
       else t.item = it; // after an undo the job holds fresh copies of the items
     }
+    linkParts();
     const missing = items().filter((it) => !things.has(it.id) && !broken.has(it.id));
     for (const it of missing) {
       host.busy(`Reading ${it.name}…`);
@@ -379,6 +400,7 @@ function sync() {
     list();
     detail();
     queueFit(true);
+    host.partsShown?.(); // the list of the photos says which parts are in the layout
     if (missing.length) look();
   }));
 }
@@ -553,7 +575,7 @@ async function addFound(file) {
   }
 }
 /** Files chosen or dropped: each is copied into the job's "components" folder as an STL, then added to the layout. */
-async function addFiles(fileList) {
+async function addFiles(fileList, partId = null) {
   const files = [...fileList].filter((f) => ext(f.name) === 'stl' || CAD[ext(f.name)]);
   if (!files.length) return host.toast('Add 3D files here: STL or STEP (also IGES and BREP).');
   for (const f of files) {
@@ -566,7 +588,9 @@ async function addFiles(fileList) {
       for (let n = 2; items().some((i) => i.file === name) || found.includes(name); n++) name = `components/${base}-${n}.stl`;
       const r = await fetch(`api/save?dir=${encodeURIComponent(host.dir())}&name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'X-Caliper': '1' }, body: bytes });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
-      addItem(name, 'have').name = pretty(f.name);
+      const it = addItem(name, 'have');
+      it.name = pretty(f.name);
+      if (partId && ppart(partId)) { it.part = partId; partId = null; } // the first file is the shape of the part it was added for
     } catch (e) {
       host.toast(`Could not add ${f.name}: ${e.message}`);
     }
@@ -583,7 +607,7 @@ function row(it) {
       : t ? `${mm(t.size.x)} × ${mm(t.size.y)} × ${mm(t.size.z)} mm` : 'reading…';
   return `<li data-id="${it.id}" class="${it.id === selected ? 'sel' : ''}${hid ? ' hid' : ''}${hit.length ? ' clash' : ''}">
     <span class="sw" style="background:${esc(it.color)}"></span>
-    <span class="nm"><b>${esc(it.name)}${it.lock ? ' <i title="Locked in place">locked</i>' : ''}</b><small>${size}</small></span>
+    <span class="nm"><b>${esc(it.name)}${it.lock ? ' <i title="Locked in place">locked</i>' : ''}${it.part ? ' <i title="The same part as on the photos: one name and one colour for both">photo</i>' : ''}</b><small>${size}</small></span>
     <button class="ic${solo === it.id ? ' on' : ''}" data-act="solo" title="Show only this part. Click again to bring the others back">Only</button>
     <button class="ic${it.ghost ? ' on' : ''}" data-act="ghost" title="See-through: look past this part at what is inside or behind it">${ICON.ghost}</button>
     <button class="ic" data-act="eye" title="${it.hidden ? 'Show this part' : 'Hide this part'}">${it.hidden ? ICON.off : ICON.eye}</button>
@@ -591,11 +615,16 @@ function row(it) {
 }
 function list() {
   const all = items(), have = all.filter((i) => i.role !== 'make'), make = all.filter((i) => i.role === 'make');
-  $('#lay-have').innerHTML = have.map(row).join('') || '<li class="none">Nothing yet. Add the 3D files of the real things the new part has to fit: a board, an antenna, a battery.</li>';
+  const bare = shapeless().map((p) => `<li class="noshape" data-part="${p.id}" title="This part is on the photos but has no 3D shape yet">
+    <span class="sw" style="border-color:${esc(p.color || '#8f9bab')}"></span>
+    <span class="nm"><b>${esc(p.name || 'Unnamed part')}</b><small>no 3D shape yet</small></span>
+    <button class="mini" data-shape="file" title="Choose the STL or STEP file of this part">Add file…</button>
+  </li>`).join('');
+  $('#lay-have').innerHTML = have.map(row).join('') + bare || '<li class="none">Nothing yet. Add the 3D files of the real things the new part has to fit: a board, an antenna, a battery.</li>';
   $('#lay-make').innerHTML = make.map(row).join('') || '<li class="none">Nothing yet. Parts designed in the chat appear here.</li>';
   $('#lay-nhave').textContent = have.length || '';
   $('#lay-nmake').textContent = make.length || '';
-  $('#lay-empty').hidden = all.length > 0;
+  $('#lay-empty').hidden = all.length > 0 || !!bare;
   const d = host.dir();
   $('#lay-where').innerHTML = `<div title="${esc(d)}"><span class="muted">Working in</span> <button class="mini" data-show="" title="Show this folder in the file manager">Show</button><code>${esc(d)}</code></div><div title="${esc(d)}/design"><span class="muted">Parts the chat builds are saved in</span> <button class="mini" data-show="design" title="Show the design folder in the file manager">Show</button><code>${esc(d)}/design</code></div>`;
   $('#lay-all').disabled = !solo && !xray && !all.some((i) => i.hidden || i.ghost);
@@ -622,8 +651,11 @@ function detail() {
     <div class="row three">${dir('-x', '← X', 'Slide towards −X until it touches another part')}${dir('-y', '← Y', 'Slide towards −Y until it touches another part')}${dir('-z', '↓ down', 'Drop it onto the part below, or onto the floor')}${dir('+x', 'X →', 'Slide towards +X until it touches another part')}${dir('+y', 'Y →', 'Slide towards +Y until it touches another part')}${dir('+z', '↑ up', 'Lift it until it touches the part above')}</div>
     <div class="sub" title="Where the lowest corner of the space it takes up sits, in mm">Its lowest corner is at</div>
     <div class="row three xyz"><label>X<input type="number" step="1" data-corner="0"></label><label>Y<input type="number" step="1" data-corner="1"></label><label>Z<input type="number" step="1" data-corner="2"></label></div>`;
+  const pp = pparts().filter((p) => p.role !== 'make'), mine = ppart(it.part), hand = (mine?.dims || []).filter((d) => d.value.trim());
+  const link = pp.length && it.role !== 'make' ? `<label class="pick" title="Is this the 3D shape of a part you boxed on the photos? Then both share one name and colour, and its hand-measured sizes are shown here">On the photos it is <select id="lay-link"><option value="">not on the photos</option>${pp.map((p) => `<option value="${p.id}"${it.part === p.id ? ' selected' : ''}${it.part !== p.id && items().some((i) => i.part === p.id) ? ' disabled' : ''}>${esc(p.name || 'Unnamed part')}</option>`).join('')}</select></label>` : '';
   el.innerHTML = `<h3>Selected part</h3>
     <input id="lay-name" type="text" spellcheck="false" autocomplete="off" value="${esc(it.name)}" aria-label="Name of this part" title="The name you and the chat use for this part">
+    ${link}${hand.length ? `<div class="sub" title="Typed by you on the photos, from the real object">Measured by hand</div><ul class="hand" id="lay-hand">${hand.map((d) => `<li><b>${esc(d.value)}</b> ${esc(d.label)}</li>`).join('')}</ul>` : ''}
     <div id="lay-live"></div>
     <label class="check" title="A locked part cannot be moved by dragging, sliding or the arrow keys"><input type="checkbox" id="lay-lock"${it.lock ? ' checked' : ''}> Lock in place</label>
     ${move}
@@ -659,6 +691,8 @@ function removeSelected() {
 $('#lay-side').addEventListener('click', (e) => {
   const b = e.target.closest('button'), li = e.target.closest('li[data-id]');
   if (b?.dataset.file) return addFound(b.dataset.file);
+  const bare = e.target.closest('li[data-part]');
+  if (bare) { if (b?.dataset.shape === 'file') { linkTo = bare.dataset.part; $('#lay-file').click(); } return; }
   if (li && b?.dataset.act) {
     const it = item(li.dataset.id);
     if (b.dataset.act === 'solo') solo = solo === it.id ? null : it.id;
@@ -682,12 +716,22 @@ $('#lay-side').addEventListener('click', (e) => {
 $('#lay-side').addEventListener('change', (e) => {
   const it = item(selected), el = e.target;
   if (!it) return;
-  if (el.id === 'lay-name') { it.name = el.value.trim() || it.name; commit(); list(); }
+  if (el.id === 'lay-name') {
+    it.name = el.value.trim() || it.name;
+    const p = ppart(it.part);
+    if (p) { p.name = it.name; host.partsChanged(); } // one name for the part, on the photos too
+    commit(); list();
+  } else if (el.id === 'lay-link') {
+    it.part = el.value || undefined;
+    it.nolink = !el.value || undefined;
+    if (!it.part) it.color = nextColor(it.role);
+    linkParts(); commit(); apply(); list(); detail(); host.partsChanged();
+  }
   else if (el.id === 'lay-unit') { it.unit = el.value; it.pos = null; broken.delete(it.id); sync(); }
   else if (el.id === 'lay-lock') { it.lock = el.checked; commit(); apply(); list(); detail(); }
   else if (el.dataset.corner) setCorner(+el.dataset.corner, parseFloat(el.value));
 });
-$('#lay-add').addEventListener('click', () => $('#lay-file').click());
+$('#lay-add').addEventListener('click', () => { linkTo = null; $('#lay-file').click(); });
 $('#lay-where').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-show]');
   if (!b) return;
@@ -725,7 +769,7 @@ $('#lay-meas').addEventListener('pointerover', (e) => {
 });
 $('#lay-meas').addEventListener('pointerleave', () => { if (hoverPair >= 0 || hoverNear >= 0) { hoverPair = hoverNear = -1; drawMeasures(); } hoverTo([]); });
 $('#lay-chat').addEventListener('click', () => host.chat());
-$('#lay-file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+$('#lay-file').addEventListener('change', (e) => { addFiles(e.target.files, linkTo); linkTo = null; e.target.value = ''; });
 $('#lay-all').addEventListener('click', () => { solo = null; setXray(false); for (const it of items()) { it.hidden = false; it.ghost = false; } commit(); queueFit(true); apply(); list(); });
 function setXray(on) {
   xray = on;
@@ -1028,6 +1072,8 @@ function describe() {
   };
   L.push('## Parts I have', '', have.length ? 'These exist. They must not be changed, and they stay where I put them unless I say otherwise.' : 'None yet.', '');
   if (have.length) table(have, false);
+  const linked = have.filter((t) => ppart(t.item.part));
+  if (linked.length) L.push(`${linked.map((t) => `**${t.item.name}**`).join(', ')} ${linked.length > 1 ? 'are' : 'is'} also on my photos under the same name: BRIEF.md has the sizes I measured by hand on ${linked.length > 1 ? 'them' : 'it'}. Where a hand measurement and the 3D model disagree, tell me.`, '');
   L.push('The space a part takes up is the box around it. The real shape is usually smaller in places (see the picture): ask me before relying on a detail you cannot see, such as which side a plug goes in.', '');
   L.push('## Parts being designed', '');
   if (make.length) table(make, true); else L.push('None yet.', '');
@@ -1147,9 +1193,17 @@ export async function render() {
   setup();
   resize();
   if (!undo.length && !redo.length) last = JSON.stringify(items()); // what the job held when it was opened is not a step
+  linkParts();
   list();
   await sync();
   found = await host.refresh().catch(() => found);
   list();
+}
+/** Show a part of the photos in the layout: its 3D shape picked, or its row where a shape can be added. */
+export async function focusPart(partId) {
+  await render();
+  const it = items().find((i) => i.part === partId);
+  if (it) select(it.id);
+  else { const li = document.querySelector(`#lay-have li[data-part="${partId}"]`); li?.scrollIntoView({ block: 'nearest' }); li?.classList.add('flash'); setTimeout(() => li?.classList.remove('flash'), 1600); }
 }
 export const api = { things, items, select, look, addFiles, turn, slide, nudge, setCorner, undo: stepBack, redo: stepOn, get clashes() { return clashes; }, get room() { return room; }, get selected() { return selected; }, get gl() { return gl; } };

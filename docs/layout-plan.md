@@ -1,0 +1,46 @@
+# From photos to a printed part: plan and progress
+
+The aim: a hobbyist with a 3D printer can go from a few photos and caliper readings to a part that fits, and can
+see with their own eyes that it will fit before printing. Every step uses the same part names, colours, caliper and
+chat, so nothing is entered twice.
+
+## The pipeline
+
+1. **Capture**: photos and notes.
+2. **Measure in 2D**: box a part on a photo, type the sizes measured by hand.
+3. **Get a 3D shape**: attach an STL/STEP file, or make a stand-in block from the measured sizes.
+4. **Arrange**: place the parts in the 3D layout as they sit in the finished thing.
+5. **Design**: the chat builds the box or mount around them.
+6. **Check**: X-ray, tight gaps, slices, print check.
+7. **Print and test-fit**, then correct.
+
+## Rules for every change (product view)
+
+- One new idea per screen. A feature that needs explaining gets a line of plain words next to it, not a manual.
+- Nothing is entered twice: a name, a colour or a size typed once is used everywhere.
+- The view shows only what is asked for. Numbers appear for the picked part, problems appear on their own.
+- Every number says what it is (size, gap, caliper) and what it is measured to.
+- Each step is saved as a commit with a tag `layout-save-N-…`, so any step can be undone.
+
+## Steps
+
+| # | Step | State | Tag |
+|---|---|---|---|
+| – | Measurements panel and hand caliper | done | `layout-save-1-measure` |
+| – | X-ray, tight gaps in red, how parts sit together | done | `layout-save-2-xray` |
+| 1 | One part list: a part on the photos and its 3D shape are the same part | done | `layout-save-3-one-list` |
+| 2 | Stand-in block from sizes, for a part with no 3D file | planned | |
+| 3 | Measured by hand versus the 3D model | planned | |
+| 4 | Marks on parts: openings, holes, keep-clear | planned | |
+| 5 | Print check: fits the bed, lies flat, overhangs | planned | |
+| 6 | Versions of each part the chat builds | planned | |
+| 7 | Caliper follows a moved part; measurements panel beside the view | planned | |
+
+## Ideas kept for later
+
+- Exploded view (left out for now: the gaps on screen would stop being true).
+- Sizes panel for the variables of a built part (change wall or clearance without the chat).
+- The chat proposes a move of a part and shows it before it is applied.
+- A sample job (board + antenna + tray) to learn on.
+- The 3D layout in the online version, without the local server.
+- After a test print: type what was tight or loose, and the next build corrects the clearance.

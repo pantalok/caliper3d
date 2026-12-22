@@ -746,3 +746,16 @@ body.lay #right { display: none; }
 #lay-meas .want { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; color: var(--muted); }
 #lay-meas .want input { width: 56px; height: 22px; padding: 0 4px; font: 12px var(--mono); }
 #lay-fit.warn { color: #ffd58a; border-color: #6b5415; }
+.lay-list li.noshape { border-style: dashed; cursor: default; }
+.lay-list li.noshape .sw { background: none; border: 2px dashed; box-sizing: border-box; }
+.lay-list li.noshape .mini { height: 22px; padding: 0 7px; font-size: 11px; flex: none; }
+.lay-list li.flash { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255, 178, 36, .35); }
+#lay-sel ul.hand { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+#lay-sel ul.hand li { display: flex; gap: 6px; align-items: baseline; padding: 2px 6px; border-radius: 5px; background: var(--panel-2); }
+#lay-sel ul.hand b { font: 600 11.5px var(--mono); white-space: nowrap; }
+#lay-sel ul.hand .ok { margin-left: auto; color: #7ee081; font: 11px var(--mono); white-space: nowrap; }
+#lay-sel ul.hand .off { margin-left: auto; color: var(--accent); font: 11px var(--mono); white-space: nowrap; }
+#parts .to3d { margin: 3px 0 0 16px; padding: 0; height: auto; border: 0; background: none; color: var(--live); font-size: 11px; cursor: pointer; }
+#parts .to3d:hover { text-decoration: underline; }
+#lay-sel .pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+#lay-sel .pick select { flex: 1; min-width: 0; height: 24px; }
