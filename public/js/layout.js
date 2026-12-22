@@ -222,6 +222,7 @@ function setup() {
       return;
     }
     if (!down || e.type !== 'pointerup' || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button) return;
+    if (tool === 'mark') return markClick(hitAt(e.clientX, e.clientY));
     if (tool) return caliperClick(hitAt(e.clientX, e.clientY));
     select(hitAt(e.clientX, e.clientY)?.id);
   };
@@ -760,6 +761,7 @@ function detail() {
     <div id="lay-live"></div>
     <label class="check" title="A locked part cannot be moved by dragging, sliding or the arrow keys"><input type="checkbox" id="lay-lock"${it.lock ? ' checked' : ''}> Lock in place</label>
     ${move}
+    ${(it.marks || []).length ? `<div class="sub" title="Spots you marked on this part. The chat designs around them">Marks</div><ul class="marks">${it.marks.map((m) => `<li data-mark="${m.id}" title="Click to change"><i>${MARK[m.kind][0]}</i><span>${esc(m.name)}</span><small>${esc(markSize(m) || MARK[m.kind][1])}</small><button class="mini" data-unmark="${m.id}" title="Remove this mark">×</button></li>`).join('')}</ul>` : ''}
     ${it.block ? '<button id="lay-resize" class="wide" title="This is a plain block standing in for the real part. Correct its length, width or height here">Change its sizes…</button>' : ''}
     <div class="row"><button id="lay-measure" title="Open this part alone in the measuring view: distances, holes, wall thickness">Measure it…</button><button id="lay-remove" title="Take this part out of the layout (Delete). Its file stays in the job folder">Remove</button></div>
     <details class="more"><summary>More</summary>
@@ -811,7 +813,9 @@ $('#lay-side').addEventListener('click', (e) => {
     return list();
   }
   if (li) return select(li.dataset.id);
-  const it = item(selected);
+  const it = item(selected), mk = e.target.closest('li[data-mark]');
+  if (it && b?.dataset.unmark) { it.marks = it.marks.filter((m) => m.id !== b.dataset.unmark); commit(); drawMeasures(); return detail(); }
+  if (it && mk) return openMark({ item: it, mark: it.marks.find((m) => m.id === mk.dataset.mark) });
   if (!it || !b) return;
   if (b.dataset.role) { it.role = b.dataset.role; it.color = nextColor(it.role); commit(); apply(); list(); detail(); }
   else if (b.dataset.turn) turn(+b.dataset.turn, e.shiftKey ? -1 : 1);
@@ -891,7 +895,8 @@ $('#lay-bar').addEventListener('click', (e) => {
   else if (b?.id === 'lay-redo') stepOn();
   else if (b?.id === 'lay-snap') { snapOn = !snapOn; b.classList.toggle('on', snapOn); }
   else if (b?.id === 'lay-meas-btn') { show.meas = !show.meas; if (!show.meas) tool = null; calFrom = calTo = null; queueFit(true); }
-  else if (b?.id === 'lay-cal-btn') setTool(tool ? null : 'caliper');
+  else if (b?.id === 'lay-cal-btn') setTool(tool === 'caliper' ? null : 'caliper');
+  else if (b?.id === 'lay-mark-btn') setTool(tool === 'mark' ? null : 'mark');
   else if (b?.id === 'lay-xray') setXray(!xray);
 });
 // files dropped on the layout are added to it (anywhere else on the page they open on their own, as before)
@@ -1034,7 +1039,8 @@ function drawMeasures() {
   } else if (show.meas && !t) near.forEach((n, i) => { if (n.g && (n.g.d < want() || i === hoverNear)) addGap(n.g); }); // nothing picked: only what needs a look
   fat(okLines, 0x4cc9f0);
   fat(tightLines, 0xff4d5e, 3.5);
-  if (show.meas || tool) {
+  drawMarks(fat, cap);
+  if (show.meas || tool === 'caliper') {
     const cp = [];
     cals().forEach((m, i) => { cp.push(...m.a, ...m.b); labels.push({ at: mid(m.a, m.b), text: `${m.name || `#${i + 1}`} ` + mm2(Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2])), cls: 'cal' }); });
     if (calFrom && calTo) { cp.push(...calFrom, ...calTo); labels.push({ at: mid(calFrom, calTo), text: mm2(Math.hypot(calFrom[0] - calTo[0], calFrom[1] - calTo[1], calFrom[2] - calTo[2])), cls: 'cal live' }); }
@@ -1044,6 +1050,77 @@ function drawMeasures() {
   labelsFor = null;
   draw();
 }
+// ------------------------------------------------------------------- marks
+// A named spot on a part: a plug that needs an opening, a screw hole, an area to keep clear. Kept on the part in its
+// own coordinates (item.marks = [{ id, name, kind, p, n, size }]), so it moves and turns with the part.
+const MARK = { open: ['▭', 'needs an opening'], hole: ['◯', 'screw hole'], keep: ['⊘', 'keep clear'] };
+/** Where a mark is in the layout now: its point, the way it faces, and two directions across it (level, then up). */
+function markWorld(it, m) {
+  const pose = poseMatrix(it), at = new THREE.Vector3(...m.p).applyMatrix4(pose), n = new THREE.Vector3(...m.n).transformDirection(pose);
+  const u = Math.abs(n.z) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1).cross(n).normalize(), v = n.clone().cross(u).normalize();
+  return { at, n, u, v };
+}
+const markSize = (m) => (m.size?.[0] ? (m.kind === 'hole' ? `Ø ${mm(m.size[0])}` : `${mm(m.size[0])} × ${mm(m.size[1] || m.size[0])}`) : '');
+function drawMarks(fat, cap) {
+  const pts = [];
+  for (const t of things.values()) {
+    if (!t.group.visible) continue;
+    for (const m of t.item.marks || []) {
+      const { at, n, u, v } = markWorld(t.item, m), tip = at.clone().addScaledVector(n, cap * 5);
+      pts.push(...at.toArray(), ...tip.toArray());
+      const w = m.size?.[0], h = m.kind === 'hole' ? w : m.size?.[1] || w;
+      if (w) { // its outline on the part: a circle for a hole, a rectangle for an opening or a clear area
+        const ring = m.kind === 'hole' ? Array.from({ length: 24 }, (_, i) => [Math.cos((i / 24) * 2 * Math.PI) * w / 2, Math.sin((i / 24) * 2 * Math.PI) * w / 2]) : [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
+        const c = ring.map(([a, b]) => at.clone().addScaledVector(u, a).addScaledVector(v, b).addScaledVector(n, 0.05));
+        c.forEach((q, i) => pts.push(...q.toArray(), ...c[(i + 1) % c.length].toArray()));
+      }
+      labels.push({ at: tip, text: `${MARK[m.kind][0]} ${m.name}${markSize(m) ? ` ${markSize(m)}` : ''}`, cls: 'mark' });
+    }
+  }
+  fat(pts, 0xb197fc, 2);
+}
+let markFor = null; // what the open form is for: { item, mark } to change one, or { item, p, n } a new spot
+function markClick(hit) {
+  const it = hit && item(hit.id);
+  if (!it) return;
+  const inv = poseMatrix(it).invert(), r3 = (v) => v.toArray().map((x) => Math.round(x * 1e3) / 1e3);
+  const n = hit.raw.face.normal.clone(); // the mesh sits in its part untransformed: this is already in the part's own directions
+  if (n.dot(ray.ray.direction.clone().transformDirection(inv)) > 0) n.negate(); // the side that was clicked faces the viewer
+  openMark({ item: it, p: r3(hit.point.clone().applyMatrix4(inv)), n: r3(n) });
+}
+function openMark(target) {
+  markFor = target;
+  const m = target.mark;
+  $('#mk-title').textContent = m ? `Mark on ${target.item.name}` : `Mark this spot on ${target.item.name}`;
+  $('#mk-name').value = m?.name || '';
+  $('#mk-0').value = m?.size?.[0] || '';
+  $('#mk-1').value = m?.size?.[1] || '';
+  $('#mk-msg').textContent = '';
+  markForm(m?.kind || 'open');
+  $('#lay-mark').showModal();
+  $('#mk-name').focus();
+}
+function markForm(kind) {
+  for (const b of document.querySelectorAll('#mk-kind button')) b.classList.toggle('on', b.dataset.kind === kind);
+  $('#mk-l0').textContent = kind === 'hole' ? 'Diameter' : 'Width';
+  $('#mk-w1').hidden = kind === 'hole';
+  $('#mk-name').placeholder = { open: 'e.g. USB port', hole: 'e.g. mounting hole', keep: 'e.g. antenna' }[kind];
+}
+function saveMark() {
+  const kind = document.querySelector('#mk-kind button.on').dataset.kind, name = $('#mk-name').value.trim(), w = parseFloat($('#mk-0').value), h = parseFloat($('#mk-1').value);
+  if (!name) return ($('#mk-msg').textContent = 'Say what is here.');
+  const size = w > 0 ? (kind === 'hole' ? [w] : [w, h > 0 ? h : w]) : null, t = markFor;
+  $('#lay-mark').close();
+  if (t.mark) Object.assign(t.mark, { name, kind, size });
+  else { (t.item.marks ||= []).push({ id: uid(), name, kind, size, p: t.p, n: t.n }); tool = null; } // one mark per press of the button: no stray marks from later clicks
+  commit(); drawMeasures(); table(); detail();
+  if (selected !== t.item.id) select(t.item.id);
+}
+$('#lay-mark form').addEventListener('submit', (e) => { e.preventDefault(); saveMark(); });
+$('#mk-cancel').addEventListener('click', () => $('#lay-mark').close());
+$('#mk-kind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) markForm(b.dataset.kind); });
+$('#lay-mark').addEventListener('keydown', (e) => e.stopPropagation());
+
 /** Put the number labels where their points are on screen now. Called after every redraw. */
 function placeLabels() {
   const el = $('#lay-labels'), key = labels.map((l) => `${l.cls}${l.text}`).join('|');
@@ -1083,7 +1160,8 @@ function table() {
   el.hidden = !show.meas || !things.size;
   $('#lay-meas-btn').classList.toggle('on', show.meas);
   $('#lay-cal-btn').classList.toggle('on', tool === 'caliper');
-  $('#lay-gl').classList.toggle('cal', tool === 'caliper');
+  $('#lay-gl').classList.toggle('cal', !!tool);
+  $('#lay-mark-btn').classList.toggle('on', tool === 'mark');
   if (el.hidden) return;
   let h = '<div class="mh"><b>Measurements</b><span class="muted">mm</span><span class="spacer"></span><button class="mini" id="lay-meas-copy" title="Copy all of this as text">Copy</button><button class="mini" id="lay-meas-x" title="Close">×</button></div>';
   h += `<table><tr><th>Part</th><th style="color:${AXC[0]}">X</th><th style="color:${AXC[1]}">Y</th><th style="color:${AXC[2]}">Z</th></tr>${[...things.values()].map((o) => { const s = boxOf(o).getSize(new THREE.Vector3()); return `<tr data-id="${o.item.id}" class="${o.item.id === selected ? 'sel' : ''}" title="Pick this part"><td><i style="background:${esc(o.item.color)}"></i>${esc(o.item.name)}</td><td>${mm(s.x)}</td><td>${mm(s.y)}</td><td>${mm(s.z)}</td></tr>`; }).join('')}</table>`;
@@ -1134,7 +1212,8 @@ function caliperClick(hit) {
 function setTool(t) {
   tool = t;
   calFrom = calTo = null;
-  if (t) show.meas = true;
+  if (t === 'caliper') show.meas = true;
+  if (t === 'mark') host.toast('Click the spot on a part: a plug, a screw hole, an area to keep clear.', true);
   drawMeasures();
   table();
 }
@@ -1156,6 +1235,7 @@ function scadNames() {
   return out;
 }
 const r2 = (v) => Math.round(v * 100) / 100 || 0;
+const markName = (names, it, m) => `${names.get(it.id)}_${m.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'mark'}`;
 const vec = (v) => `[${r2(v.x)}, ${r2(v.y)}, ${r2(v.z)}]`;
 function roomOf(t, dir) {
   const m = poseMatrix(t.item);
@@ -1196,6 +1276,17 @@ function describe() {
     const under = roomOf(t, '-z');
     L.push(`- Room around ${t.item.name}: ${side.join('; ')}.${under && under.d > 0.05 ? ` **It hangs ${r2(under.d)} mm above ${under.to}: it needs something to rest on.**` : ''}`);
   }
+  const marked = all.filter((t) => t.item.marks?.length), face = (n) => { const k = [0, 1, 2].sort((a, b) => Math.abs(n.getComponent(b)) - Math.abs(n.getComponent(a)))[0]; return Math.abs(n.getComponent(k)) > 0.9 ? `${n.getComponent(k) > 0 ? '+' : '−'}${'XYZ'[k]}` : `the direction [${r2(n.x)}, ${r2(n.y)}, ${r2(n.z)}]`; };
+  if (marked.length) {
+    L.push('', '## Spots I marked on the parts', '', 'Design around these. Each has a point in the layout and the way it faces (out of the part).', '');
+    for (const t of marked) for (const m of t.item.marks) {
+      const { at, n } = markWorld(t.item, m), sz = m.size?.[0];
+      const what = m.kind === 'open' ? `needs an opening${sz ? ` at least ${r2(m.size[0])} wide × ${r2(m.size[1])} high (mm, add clearance)` : ' (size not given: ask me)'} through whatever is in front of it, so it stays reachable`
+        : m.kind === 'hole' ? `is a screw hole${sz ? `, Ø ${r2(sz)} mm` : ' (diameter not given: ask me)'}: give the new part a matching hole or post on this axis`
+          : `must be kept clear${sz ? `: nothing within ${r2(m.size[0])} × ${r2(m.size[1])} mm in front of it` : ''}`;
+      L.push(`- **${m.name}** on ${t.item.name}: ${what}. At ${vec(at)}, facing ${face(n)}. In layout.scad: \`${markName(names, t.item, m)}_at\`, \`_dir\`${sz ? ', `_size`' : ''}.`);
+    }
+  }
   if (cals().length) {
     L.push('', '## What I measured in the layout with the caliper', '');
     cals().forEach((m, i) => { const c = calText(m); L.push(`- ${m.name || `Measurement ${i + 1}`}: ${c.len} mm, from [${m.a.map(r2).join(', ')}] to [${m.b.map(r2).join(', ')}] (along ${c.parts})`); });
@@ -1205,6 +1296,10 @@ function describe() {
   for (const t of have) {
     const n = names.get(t.item.id), b = boxOf(t), s = b.getSize(new THREE.Vector3());
     S.push(`// ${t.item.name}`, `${n}_min = ${vec(b.min)};`, `${n}_max = ${vec(b.max)};`, `${n}_size = ${vec(s)};`, `module ${n}_box(grow = 0) { translate(${n}_min - [grow, grow, grow]) cube(${n}_size + 2 * [grow, grow, grow]); }`, '');
+  }
+  for (const t of marked) for (const m of t.item.marks) {
+    const { at, n } = markWorld(t.item, m), k = markName(names, t.item, m);
+    S.push(`// ${m.name} on ${t.item.name}: ${MARK[m.kind][1]}`, `${k}_at = ${vec(at)};`, `${k}_dir = ${vec(n)};`, ...(m.size?.[0] ? [`${k}_size = [${m.size.map(r2).join(', ')}];`] : []), '');
   }
   if (have.length) {
     const b = new THREE.Box3();

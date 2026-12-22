@@ -217,7 +217,7 @@
           <span class="sep"></span>
           <button id="lay-undo" title="Undo the last change to the layout (⌘Z / Ctrl+Z)" disabled>↶ Undo</button><button id="lay-redo" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>↷ Redo</button>
           <span class="sep"></span>
-<button id="lay-meas-btn" class="toggle" title="Sizes of all parts and how they sit together: overlaps, and gaps that are too tight. Pick a part to see its size and the room on each side of it in the view">Measurements</button><button id="lay-cal-btn" class="toggle" title="Measure by hand: click two points on the parts. Clicks snap to corners. Esc stops">Caliper</button>
+<button id="lay-meas-btn" class="toggle" title="Sizes of all parts and how they sit together: overlaps, and gaps that are too tight. Pick a part to see its size and the room on each side of it in the view">Measurements</button><button id="lay-cal-btn" class="toggle" title="Measure by hand: click two points on the parts. Clicks snap to corners. Esc stops">Caliper</button><button id="lay-mark-btn" class="toggle" title="Mark a spot on a part: a plug that needs an opening, a screw hole, an area to keep clear. Click the spot, then say what it is. The chat designs around it">Mark</button>
           <span class="sep"></span>
           <button id="lay-snap" class="toggle on" title="Dragged parts land on whole millimetres. Hold Alt while dragging to place freely">Snap 1 mm</button>
         </div>
@@ -347,7 +347,21 @@
     <span class="muted only-2d">Drag: pan · Wheel: zoom · Ctrl/⌘+Z: undo · Esc: cancel</span>
   </footer>
 </div>
-<dialog id="lay-block" aria-label="A block from sizes">
+<dialog id="lay-mark" class="laydlg" aria-label="Mark a spot">
+  <form method="dialog">
+    <strong id="mk-title">Mark this spot</strong>
+    <p class="muted">Say what is here, so the part being designed leaves room for it. The chat is told where it is and which way it faces.</p>
+    <label>What is here?<input id="mk-name" type="text" spellcheck="false" autocomplete="off" placeholder="e.g. USB port"></label>
+    <div class="seg wide" id="mk-kind"><button type="button" data-kind="open" class="on" title="A plug, a button or a light that must stay reachable: the new part gets an opening in front of it">Needs an opening</button><button type="button" data-kind="hole" title="A hole for a screw or a pin: the new part gets a matching hole or post">Screw hole</button><button type="button" data-kind="keep" title="Nothing may be in front of this: an antenna, a sensor, a fan">Keep clear</button></div>
+    <div class="blk-sizes">
+      <label><span id="mk-l0">Width</span><input id="mk-0" type="number" min="0.1" step="0.1" inputmode="decimal" placeholder="optional"></label>
+      <label id="mk-w1"><span>Height</span><input id="mk-1" type="number" min="0.1" step="0.1" inputmode="decimal" placeholder="optional"></label>
+      <span class="muted">mm</span>
+    </div>
+    <footer><span id="mk-msg" class="bad"></span><span class="spacer"></span><button type="button" id="mk-cancel">Cancel</button><button type="submit" class="primary">Save the mark</button></footer>
+  </form>
+</dialog>
+<dialog id="lay-block" class="laydlg" aria-label="A block from sizes">
   <form method="dialog">
     <strong id="blk-title">A block from sizes</strong>
     <p class="muted" id="blk-why">A plain block of the right size stands in for a part you have no 3D file of. It is enough to design a box or mount around it.</p>
@@ -526,6 +540,7 @@
         <li><b>One part, on the photos and in 3D.</b> A part you boxed on the photos and its 3D shape are the same part: give the 3D part the same name, or choose it under <b>On the photos it is</b>, and both share one name and one colour. The sizes you measured by hand show next to the 3D part. Parts of the photos that have no 3D shape yet are listed with a dashed outline.</li>
         <li><b>Measured by hand</b>, on a picked part that is also on the photos, lists the sizes you typed there. A green tick means the 3D model has that size; an amber ≠ means it does not, which catches a model of another version of the part or one saved in the wrong unit.</li>
         <li><b>A block from its sizes</b> makes a plain box or cylinder stand in for a part you have no 3D file of. For a part of the photos the sizes you measured are filled in. <b>Change its sizes…</b> on the picked block corrects it later; the chat is told it is a stand-in, not the real shape.</li>
+        <li><b>Mark</b> puts a named mark on a part: click the spot, then say what is there. <b>Needs an opening</b> is for a plug, button or light, <b>Screw hole</b> for a mounting hole, <b>Keep clear</b> for an antenna or sensor. Type its size and its outline is drawn on the part. Marks move with the part, are listed on the picked part (click one to change it), and the chat is told where each is and which way it faces.</li>
         <li><b>X-ray</b> (<kbd>X</kbd>) makes the parts see-through. Pick a part and it stays solid while the others stay see-through, so you see a board inside its box without hiding anything. Pointing at a part in a list lights it up in the view.</li>
         <li>With <b>Measurements</b> on and no part picked, <b>How the parts sit together</b> lists every two parts that are close: overlapping, touching, or their tightest gap. Gaps smaller than the number you set (0.3 mm to start with) are red, in the list and in the view: a printed part needs some play to go in.</li>
         <li><b>Measurements</b> opens a list with the size of every part. Pick a part (in the list or the view) and the view shows its size and the room on each of its six sides, with the list saying which part each side meets. <b>Gap to each part</b> lists the gaps one neighbour at a time; point at one to see only those in the view. <b>Copy</b> copies it all as text.</li>

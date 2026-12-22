@@ -759,18 +759,26 @@ body.lay #right { display: none; }
 #parts .to3d:hover { text-decoration: underline; }
 #lay-sel .pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 #lay-sel .pick select { flex: 1; min-width: 0; height: 24px; }
-#lay-block { width: 400px; max-width: calc(100vw - 40px); padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
-#lay-block::backdrop { background: rgba(0, 0, 0, .5); }
-#lay-block form { display: flex; flex-direction: column; gap: 10px; }
-#lay-block p { margin: 0; font-size: 12px; line-height: 1.45; }
-#lay-block p[hidden], #lay-block label[hidden] { display: none; }
-#lay-block label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
-#lay-block input { height: 28px; }
-#lay-block .seg button { flex: 1; }
-#lay-block .blk-sizes { display: flex; align-items: flex-end; gap: 8px; }
-#lay-block .blk-sizes label { flex: 1; min-width: 0; }
-#lay-block .blk-sizes input { width: 100%; box-sizing: border-box; font-family: var(--mono); }
-#lay-block .blk-sizes > span { padding-bottom: 6px; }
-#lay-block footer { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-#lay-block .bad { color: var(--x); font-size: 12px; }
-#lay-block button.primary { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.laydlg { width: 400px; max-width: calc(100vw - 40px); padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+.laydlg::backdrop { background: rgba(0, 0, 0, .5); }
+.laydlg form { display: flex; flex-direction: column; gap: 10px; }
+.laydlg p { margin: 0; font-size: 12px; line-height: 1.45; }
+.laydlg p[hidden], .laydlg label[hidden] { display: none; }
+.laydlg label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.laydlg input { height: 28px; }
+.laydlg .seg button { flex: 1; }
+.laydlg .blk-sizes { display: flex; align-items: flex-end; gap: 8px; }
+.laydlg .blk-sizes label { flex: 1; min-width: 0; }
+.laydlg .blk-sizes input { width: 100%; box-sizing: border-box; font-family: var(--mono); }
+.laydlg .blk-sizes > span { padding-bottom: 6px; }
+.laydlg footer { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.laydlg .bad { color: var(--x); font-size: 12px; }
+.laydlg button.primary { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+#lay-labels span.mark { color: #d9ccff; border: 1px solid rgba(177, 151, 252, .7); }
+#lay-sel ul.marks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+#lay-sel ul.marks li { display: flex; gap: 6px; align-items: center; padding: 2px 4px 2px 6px; border-radius: 5px; background: var(--panel-2); cursor: pointer; }
+#lay-sel ul.marks li:hover { outline: 1px solid rgba(177, 151, 252, .6); }
+#lay-sel ul.marks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lay-sel ul.marks small { color: var(--muted); font: 11px var(--mono); }
+#lay-sel ul.marks i { font-style: normal; color: #b197fc; }
+#lay-sel ul.marks .mini { height: 20px; padding: 0 6px; }
