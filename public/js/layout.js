@@ -725,7 +725,12 @@ function list() {
     <span class="nm"><b>${esc(p.name || 'Unnamed part')}</b><small>no 3D shape yet</small></span>
     <button class="mini" data-shape="block" title="No 3D file of it? Make a plain block from the sizes you measured">Block…</button><button class="mini" data-shape="file" title="Choose the STL or STEP file of this part">File…</button>
   </li>`).join('');
-  $('#lay-have').innerHTML = have.map(row).join('') + bare || '<li class="none">Nothing yet. Add the 3D files of the real things the new part has to fit: a board, an antenna, a battery.</li>';
+  $('#lay-bare').innerHTML = bare;
+  $('#lay-bare-box').hidden = !bare;
+  if (bare && !all.length) $('#lay-bare-box').open = true; // nothing in 3D yet: these are the place to start
+  $('#lay-bare-box summary').textContent = `${shapeless().length} part${shapeless().length > 1 ? 's' : ''} from the photos with no 3D shape`;
+  $('#lay-make').hidden = $('#lay-make').previousElementSibling.hidden = !make.length; // no empty section: built parts get their heading when there is one
+  $('#lay-have').innerHTML = have.map(row).join('') || '<li class="none">Nothing yet. Add the 3D files of the real things the new part has to fit: a board, an antenna, a battery.</li>';
   $('#lay-make').innerHTML = make.map(row).join('') || '<li class="none">Nothing yet. Parts designed in the chat appear here.</li>';
   $('#lay-nhave').textContent = have.length || '';
   $('#lay-nmake').textContent = make.length || '';
@@ -738,7 +743,10 @@ function list() {
   $('#lay-found-box summary').textContent = `${loose.length} more 3D file${loose.length > 1 ? 's' : ''} in this folder`;
   $('#lay-found').innerHTML = loose.map((f) => `<li><span class="nm" title="${esc(f)}">${esc(f)}</span><button class="mini" data-file="${esc(f)}">Add</button></li>`).join('');
   const it = item(selected);
-  $('#lay-hint').hidden = !it || !!it.lock;
+  // how to move a part is said in the view until it is done, not hidden in a manual
+  const free = all.some((i) => !i.lock && things.has(i.id));
+  $('#lay-hint').hidden = it ? !!it.lock : !free;
+  $('#lay-hint').textContent = it ? 'Drag the part to move it · Shift-drag lifts it · more ways in the panel on the left' : 'Click a part to pick it, then drag it into place';
   fitChip();
   steps();
 }
@@ -1522,6 +1530,6 @@ export async function focusPart(partId) {
   await render();
   const it = items().find((i) => i.part === partId);
   if (it) select(it.id);
-  else { const li = document.querySelector(`#lay-have li[data-part="${partId}"]`); li?.scrollIntoView({ block: 'nearest' }); li?.classList.add('flash'); setTimeout(() => li?.classList.remove('flash'), 1600); }
+  else { $('#lay-bare-box').open = true; const li = document.querySelector(`#lay-bare li[data-part="${partId}"]`); li?.scrollIntoView({ block: 'nearest' }); li?.classList.add('flash'); setTimeout(() => li?.classList.remove('flash'), 1600); }
 }
 export const api = { things, items, select, look, addFiles, turn, slide, nudge, setCorner, undo: stepBack, redo: stepOn, get clashes() { return clashes; }, get room() { return room; }, get selected() { return selected; }, get gl() { return gl; } };

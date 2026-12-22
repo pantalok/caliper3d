@@ -793,3 +793,7 @@ body.lay #right { display: none; }
 /* the measurements sit beside the view, not over it */
 #lay-meas { position: static; flex: none; width: 290px; max-height: none; box-sizing: border-box; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--panel); }
 #lay:not(.float) #lay-meas { padding-top: 42px; }
+#lay-bare-box { font-size: 12px; margin-top: 6px; }
+#lay-bare-box summary { cursor: pointer; color: var(--muted); padding: 3px 0; }
+#lay-bare-box ul { margin-top: 5px; }
+#lay-side h3[hidden], .lay-list[hidden] { display: none; }
