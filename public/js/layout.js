@@ -9,7 +9,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { buildTopology } from './analysis.js';
-import { poseMatrix, poseFrom, makeBody, collide, gaps, gapLines, clearance } from './fit.js';
+import { poseMatrix, poseFrom, makeBody, collide, gaps, gapLines, clearance, printCheck } from './fit.js';
 import { initCut, applyCut, resetCut, forget as forgetCut, cutHides, cut } from './cut.js';
 
 const $ = (s) => document.querySelector(s);
@@ -595,6 +595,7 @@ function slide(dir) {
   nudge(...v);
 }
 function changed() {
+  printBox();
   commit();
   apply();
   list();
@@ -758,7 +759,7 @@ function detail() {
   el.innerHTML = `<h3>Selected part</h3>
     <input id="lay-name" type="text" spellcheck="false" autocomplete="off" value="${esc(it.name)}" aria-label="Name of this part" title="The name you and the chat use for this part">
     ${link}${hand.length ? `<div class="sub" title="Typed by you on the photos, from the real object">Measured by hand</div><ul class="hand" id="lay-hand">${hand.map((d) => { const t = things.get(it.id), c = t && !it.block ? handVsModel(d, t.size) : null; return `<li><b>${esc(d.value)}</b> ${esc(d.label)}${c ? (c.ok ? `<span class="ok" title="The 3D model is ${mm2(c.m)} mm along its ${c.ok}: it agrees with your measurement">✓ model ${c.ok}</span>` : `<span class="off" title="The 3D model does not have this size. Either the model is of a different version of the part, or it is saved in another unit, or the measurement is of something else">≠ ${esc(c.off)}</span>`) : ''}</li>`; }).join('')}</ul>` : ''}
-    <div id="lay-live"></div>
+    <div id="lay-live"></div>${it.role === 'make' ? '<div id="lay-print"></div>' : ''}
     <label class="check" title="A locked part cannot be moved by dragging, sliding or the arrow keys"><input type="checkbox" id="lay-lock"${it.lock ? ' checked' : ''}> Lock in place</label>
     ${move}
     ${(it.marks || []).length ? `<div class="sub" title="Spots you marked on this part. The chat designs around them">Marks</div><ul class="marks">${it.marks.map((m) => `<li data-mark="${m.id}" title="Click to change"><i>${MARK[m.kind][0]}</i><span>${esc(m.name)}</span><small>${esc(markSize(m) || MARK[m.kind][1])}</small><button class="mini" data-unmark="${m.id}" title="Remove this mark">×</button></li>`).join('')}</ul>` : ''}
@@ -769,6 +770,7 @@ function detail() {
       <label class="pick" title="What one unit in the file stands for. Change it if the part shows up far too big or too small">File is in <select id="lay-unit">${Object.keys(UNIT).map((u) => `<option${u === (it.unit || 'mm') ? ' selected' : ''}>${u}</option>`).join('')}</select></label>
     </details>`;
   live();
+  printBox();
 }
 const SIDES = [['-x', '−X'], ['+x', '+X'], ['-y', '−Y'], ['+y', '+Y'], ['-z', 'below'], ['+z', 'above']];
 /** The numbers of the picked part that change as it moves. */
@@ -841,6 +843,11 @@ $('#lay-side').addEventListener('change', (e) => {
   else if (el.id === 'lay-unit') { it.unit = el.value; it.pos = null; broken.delete(it.id); sync(); }
   else if (el.id === 'lay-lock') { it.lock = el.checked; commit(); apply(); list(); detail(); }
   else if (el.dataset.corner) setCorner(+el.dataset.corner, parseFloat(el.value));
+  else if (el.dataset.bed) {
+    const b = [...bed()], v = parseFloat(el.value);
+    if (v >= 10) { b[+el.dataset.bed] = v; host.job().scene.bed = b; localStorage.setItem('caliper-bed', JSON.stringify(b)); host.dirty(); } // the same printer next time, in any job
+    printBox();
+  }
 });
 $('#lay-add').addEventListener('click', () => { linkTo = null; $('#lay-file').click(); });
 $('#lay-where').addEventListener('click', async (e) => {
@@ -1050,6 +1057,38 @@ function drawMeasures() {
   labelsFor = null;
   draw();
 }
+// -------------------------------------------------------------- print check
+// For a part that will be printed: does it fit the bed, does it lie flat, does anything hang in the air, how thin is it.
+const BED = [220, 220, 200];
+function bed() {
+  const b = host.job()?.scene?.bed;
+  if (b) return b;
+  try { const l = JSON.parse(localStorage.getItem('caliper-bed')); if (l?.length === 3) return l; } catch { /* none kept */ }
+  return BED;
+}
+const area = (a) => (a >= 100 ? `${mm(a / 100)} cm²` : `${mm(a)} mm²`);
+/** The findings for one part, worst first: [{ level: 'ok' | 'warn' | 'bad', text }]. Worked out once per shape, turn and bed. */
+function printOf(t) {
+  const key = `${t.loaded}|${(t.item.rot || []).join()}|${bed().join()}`;
+  if (t.print?.key === key) return t.print.rows;
+  const r = printCheck(t.body, poseMatrix({ rot: t.item.rot }), bed()), rows = [], s = r.size.map(mm).join(' × ');
+  rows.push(r.fits === 'yes' ? { level: 'ok', text: 'Fits the printer bed' } : r.fits === 'turned' ? { level: 'warn', text: `Too big as it stands (${s} mm), but fits the bed lying another way` } : { level: 'bad', text: `Too big for the bed: it is ${s} mm, the bed ${bed().join(' × ')}. Split it or print it smaller` });
+  rows.push(r.base < Math.max(25, r.foot * 0.03) ? { level: 'warn', text: `Only ${area(r.base)} rests on the bed: it may come loose. Lay a flat side down or add a brim` } : { level: 'ok', text: `Lies flat: ${area(r.base)} on the bed` });
+  rows.push(r.over > 20 ? { level: 'warn', text: `${area(r.over)} hangs in the air and needs support${r.best ? `. Printed ${r.best.how} it is ${r.best.over > 20 ? `only ${area(r.best.over)}` : 'none'}` : ''}` } : { level: 'ok', text: 'Prints without support' });
+  if (r.wall !== null) rows.push(r.wall < 0.8 ? { level: 'warn', text: `Thinnest wall about ${mm2(r.wall)} mm: under 0.8 mm may not print` } : { level: 'ok', text: `Thinnest wall about ${mm(r.wall)} mm` });
+  rows.sort((a, b) => 'bad warn ok'.split(' ').indexOf(a.level) - 'bad warn ok'.split(' ').indexOf(b.level));
+  t.print = { key, rows };
+  return rows;
+}
+function printBox() {
+  const el = $('#lay-print'), t = thing();
+  if (!el || !t) return;
+  const b = bed();
+  el.innerHTML = `<div class="sub" title="How this part would print on a filament printer, standing as it does in the layout. Your slicer has the last word">Print check</div>
+    <ul class="pcheck">${printOf(t).map((r) => `<li class="${r.level}"><i>${r.level === 'ok' ? '✓' : '!'}</i><span>${esc(r.text)}</span></li>`).join('')}</ul>
+    <details class="more"${el.querySelector('details')?.open ? ' open' : ''}><summary>Printer bed ${b.join(' × ')} mm</summary><div class="row three xyz">${['X', 'Y', 'Z'].map((l, i) => `<label>${l}<input type="number" min="10" step="1" data-bed="${i}" value="${b[i]}"></label>`).join('')}</div></details>`;
+}
+
 // ------------------------------------------------------------------- marks
 // A named spot on a part: a plug that needs an opening, a screw hole, an area to keep clear. Kept on the part in its
 // own coordinates (item.marks = [{ id, name, kind, p, n, size }]), so it moves and turns with the part.
@@ -1267,6 +1306,8 @@ function describe() {
   L.push('', 'The space a part takes up is the box around it. The real shape is usually smaller in places (see the picture): ask me before relying on a detail you cannot see, such as which side a plug goes in.', '');
   L.push('## Parts being designed', '');
   if (make.length) table(make, true); else L.push('None yet.', '');
+  for (const t of make) { const bad = printOf(t).filter((r) => r.level !== 'ok'); if (bad.length) L.push(`- Print check of ${t.item.name}, standing as it does in the layout (bed ${bed().join(' × ')} mm): ${bad.map((r) => r.text).join('; ')}.`); }
+  if (make.length) L.push('');
   L.push('## How it fits right now', '');
   if (clashes.length) for (const c of clashes) L.push(`- **${nameOf(c.a)} and ${nameOf(c.b)} overlap by ${r2(c.depth)} mm**${c.at ? ` near [${c.at.map(r2).join(', ')}]` : ''}.`);
   else L.push(all.length > 1 ? '- No parts overlap.' : '- Only one part so far.');

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildTopology } from '../public/js/analysis.js';
-import { makeBody, poseMatrix, poseFrom, collide, clearance, gaps, gapLines, slice, outlines, cutArea } from '../public/js/fit.js';
+import { makeBody, poseMatrix, poseFrom, collide, clearance, gaps, gapLines, slice, outlines, cutArea, printCheck } from '../public/js/fit.js';
 import { plateWithHole } from '../scripts/make-sample.mjs';
 import { block, tray } from './shapes.mjs';
 
@@ -160,6 +160,27 @@ for (const [name, m] of [['stacked', at(0, 0, 10)], ['side by side', at(10, 0, 0
   near(cutArea(u), 60 * 20 - 56 * 18, 0.01, 'box cut from the front: area');
   near(cutArea(outlines(slice(box, I, 2, 10))), 60 * 40 - 56 * 36, 0.01, 'box cut flat: a ring of wall');
   near(cutArea(outlines(slice(box, I, 2, 1))), 60 * 40, 0.01, 'box cut through the floor: solid');
+}
+
+// printing
+{
+  const b = printCheck(makeBody(block([0, 0, 0], [20, 30, 10])), I);
+  assert.equal(b.fits, 'yes', 'block: fits the bed');
+  near(b.base, 600, 0.01, 'block: rests on its whole underside');
+  near(b.over, 0, 0.01, 'block: nothing in the air');
+  near(b.wall, 10, 0.01, 'block: thinnest way through');
+  assert.equal(b.best, null, 'block: no better way to lie');
+  const box = makeBody(tray([0, 0, 0], [60, 40, 20], 2));
+  const t = printCheck(box, I);
+  near(t.base, 2400, 0.01, 'tray: rests on its floor');
+  near(t.over, 0, 0.01, 'tray: open side up prints without support');
+  near(t.wall, 2, 0.01, 'tray: wall thickness');
+  const u = printCheck(box, at(0, 0, 20, [180, 0, 0])); // open side down: the floor hangs in the air
+  near(u.base, 60 * 40 - 56 * 36, 0.01, 'tray upside down: rests on its rim');
+  near(u.over, 56 * 36, 0.01, 'tray upside down: the floor needs support');
+  assert.equal(u.best?.how, 'turned over, top side down', 'tray upside down: turning it over is better');
+  assert.equal(printCheck(makeBody(block([0, 0, 0], [250, 30, 10])), I).fits, 'no', 'long bar: too long for the bed');
+  assert.equal(printCheck(makeBody(block([0, 0, 0], [30, 30, 210])), I).fits, 'turned', 'tall post: fits lying down');
 }
 
 console.log('fit: all checks passed');

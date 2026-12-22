@@ -295,3 +295,58 @@ export function cutArea(loops) {
   }
   return area;
 }
+
+// ---------------------------------------------------------------- printing
+const SIDES_DOWN = [[0, 0, -1, 'as it stands'], [0, 0, 1, 'turned over, top side down'], [-1, 0, 0, 'with its −X side down'], [1, 0, 0, 'with its +X side down'], [0, -1, 0, 'with its −Y side down'], [0, 1, 0, 'with its +Y side down']];
+/**
+ * How a part would print on a filament printer, standing as it is placed (matrix m) on a bed of bed = [x, y, z] mm:
+ *   size   [x, y, z] of the space it takes up
+ *   fits   'yes', 'turned' (only lying another way) or 'no'
+ *   base   area resting on the bed, mm²          foot   area of the rectangle around it on the bed, mm²
+ *   over   area facing down at more than 45° that is not on the bed: it prints in the air and needs support, mm²
+ *   best   { how, over, base } the way of lying down that needs the least support, when that is not as it stands
+ *   wall   about the thinnest wall, mm (from a sample of the surface), or null
+ */
+export function printCheck(body, m, bed = [220, 220, 200]) {
+  const pos = body.geometry.attributes.position, idx = body.geometry.index, nt = (idx ? idx.count : pos.count) / 3;
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], n = new THREE.Vector3(), e = new THREE.Vector3(), c = new THREE.Vector3();
+  const tris = new Float64Array(nt * 13), box = new THREE.Box3(), ext = SIDES_DOWN.map(() => -Infinity);
+  for (let t = 0; t < nt; t++) {
+    for (let k = 0; k < 3; k++) { v[k].fromBufferAttribute(pos, idx ? idx.getX(3 * t + k) : 3 * t + k).applyMatrix4(m); box.expandByPoint(v[k]); }
+    n.subVectors(v[1], v[0]).cross(e.subVectors(v[2], v[0]));
+    const area = n.length() / 2;
+    if (area > 1e-12) n.normalize();
+    tris.set([v[0].x, v[0].y, v[0].z, v[1].x, v[1].y, v[1].z, v[2].x, v[2].y, v[2].z, n.x, n.y, n.z, area], t * 13);
+    SIDES_DOWN.forEach((d, i) => { for (const p of v) ext[i] = Math.max(ext[i], p.x * d[0] + p.y * d[1] + p.z * d[2]); });
+  }
+  const lie = SIDES_DOWN.map((d, i) => {
+    let base = 0, over = 0;
+    for (let o = 0; o < tris.length; o += 13) {
+      const f = tris[o + 9] * d[0] + tris[o + 10] * d[1] + tris[o + 11] * d[2];
+      if (f < 0.7072) continue; // faces sideways or up, or slopes gently enough to print on the layer below
+      let low = true;
+      for (let k = 0; k < 9; k += 3) if (tris[o + k] * d[0] + tris[o + k + 1] * d[1] + tris[o + k + 2] * d[2] < ext[i] - 0.05) low = false;
+      if (low && f > 0.99) base += tris[o + 12]; else over += tris[o + 12];
+    }
+    return { how: d[3], base, over };
+  });
+  const size = box.getSize(new THREE.Vector3()).toArray(), up = (a) => [...a].sort((p, q) => p - q), sb = up(bed), ss = up(size);
+  const flat = (a, b) => (a <= bed[0] && b <= bed[1]) || (a <= bed[1] && b <= bed[0]);
+  const fits = size[2] <= bed[2] && flat(size[0], size[1]) ? 'yes' : ss.every((s, i) => s <= sb[i]) ? 'turned' : 'no';
+  const now = lie[0], alt = [...lie].sort((a, b) => a.over - b.over || b.base - a.base)[0];
+  const best = alt !== now && now.over - alt.over > 50 && alt.over < now.over * 0.7 ? alt : null;
+  // wall: from points on the surface straight into the part, how far to the other side
+  const inv = m.clone().invert(), walls = [], step = Math.max(1, Math.ceil(nt / 3000));
+  for (let t = 0; t < nt; t += step) {
+    const o = t * 13;
+    if (tris[o + 12] < 1e-9) continue;
+    c.set((tris[o] + tris[o + 3] + tris[o + 6]) / 3, (tris[o + 1] + tris[o + 4] + tris[o + 7]) / 3, (tris[o + 2] + tris[o + 5] + tris[o + 8]) / 3);
+    n.set(-tris[o + 9], -tris[o + 10], -tris[o + 11]);
+    ray.origin.copy(c).addScaledVector(n, 1e-3).applyMatrix4(inv);
+    ray.direction.copy(n).transformDirection(inv);
+    const h = body.bvh.raycastFirst(ray, THREE.DoubleSide);
+    if (h && h.distance > 0.02) walls.push(h.distance);
+  }
+  walls.sort((a, b) => a - b);
+  return { size, fits, base: now.base, foot: size[0] * size[1], over: now.over, best, wall: walls.length ? walls[Math.floor(walls.length * 0.02)] : null };
+}
