@@ -280,7 +280,7 @@ async function send(text) {
     if (e.name === 'AbortError') ai.text += ai.text ? '\n\n_(stopped)_' : '_(stopped)_';
     else { ai.text += `${ai.text ? '\n\n' : ''}_Could not get an answer: ${e.message}_`; checkStatus(); }
   }
-  if (ai.files?.length) { try { ai.placed = await host.built(ai.files); } catch { /* the files are still listed */ } }
+  if (ai.files?.length) { try { ai.placed = await host.built(ai.files, text); } catch { /* the files are still listed */ } }
   ai.note = '';
   delete ai.live;
   delete ai.note;

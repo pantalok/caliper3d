@@ -40,7 +40,9 @@ const items = () => { const j = host.job(); j.scene ||= { items: [] }; j.scene.i
 const item = (id) => items().find((i) => i.id === id);
 const uid = () => Math.random().toString(36).slice(2, 8);
 const SKIP = /\.print\.stl$|^(tmp|temp|check|probe|test)[-_ ]/i; // print copies and the chat's throwaway test pieces are not parts of the layout
-const stampOf = (it) => `${it.file}|${it.unit}|${it.rev || 0}`; // when this changes, the part's file has to be read again
+/** The file a part is drawn from: its own, or the kept version of it that is being looked at. */
+const fileOf = (it) => (it.show && it.versions?.find((v) => v.n === it.show)?.file) || it.file;
+const stampOf = (it) => `${fileOf(it)}|${it.unit}|${it.rev || 0}`; // when this changes, the part's file has to be read again
 const shownNow = (it) => (solo ? it.id === solo : !it.hidden);
 const mm = (v) => String(Math.round(v * 10) / 10);
 
@@ -416,7 +418,7 @@ function drop(id) {
   things.delete(id);
 }
 async function load(it) {
-  const r = await fetch(`api/file?path=${encodeURIComponent(`${host.dir()}/${it.file}`)}`);
+  const r = await fetch(`api/file?path=${encodeURIComponent(`${host.dir()}/${fileOf(it)}`)}`);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
   const data = await readShape(it.file, await r.arrayBuffer());
   if (!data.positions || data.positions.length < 9) throw new Error('this file has no shape in it');
@@ -759,7 +761,7 @@ function detail() {
   el.innerHTML = `<h3>Selected part</h3>
     <input id="lay-name" type="text" spellcheck="false" autocomplete="off" value="${esc(it.name)}" aria-label="Name of this part" title="The name you and the chat use for this part">
     ${link}${hand.length ? `<div class="sub" title="Typed by you on the photos, from the real object">Measured by hand</div><ul class="hand" id="lay-hand">${hand.map((d) => { const t = things.get(it.id), c = t && !it.block ? handVsModel(d, t.size) : null; return `<li><b>${esc(d.value)}</b> ${esc(d.label)}${c ? (c.ok ? `<span class="ok" title="The 3D model is ${mm2(c.m)} mm along its ${c.ok}: it agrees with your measurement">✓ model ${c.ok}</span>` : `<span class="off" title="The 3D model does not have this size. Either the model is of a different version of the part, or it is saved in another unit, or the measurement is of something else">≠ ${esc(c.off)}</span>`) : ''}</li>`; }).join('')}</ul>` : ''}
-    <div id="lay-live"></div>${it.role === 'make' ? '<div id="lay-print"></div>' : ''}
+    <div id="lay-live"></div>${versionsBox(it)}${it.role === 'make' ? '<div id="lay-print"></div>' : ''}
     <label class="check" title="A locked part cannot be moved by dragging, sliding or the arrow keys"><input type="checkbox" id="lay-lock"${it.lock ? ' checked' : ''}> Lock in place</label>
     ${move}
     ${(it.marks || []).length ? `<div class="sub" title="Spots you marked on this part. The chat designs around them">Marks</div><ul class="marks">${it.marks.map((m) => `<li data-mark="${m.id}" title="Click to change"><i>${MARK[m.kind][0]}</i><span>${esc(m.name)}</span><small>${esc(markSize(m) || MARK[m.kind][1])}</small><button class="mini" data-unmark="${m.id}" title="Remove this mark">×</button></li>`).join('')}</ul>` : ''}
@@ -825,6 +827,8 @@ $('#lay-side').addEventListener('click', (e) => {
   else if (b.id === 'lay-measure') host.measure(`${host.dir()}/${it.file}`);
   else if (b.id === 'lay-remove') removeSelected();
   else if (b.id === 'lay-resize') openBlock({ item: it });
+  else if (b.id === 'lay-ver-new') { delete it.show; commit(); sync().then(detail); }
+  else if (b.id === 'lay-ver-use') useVersion(it);
 });
 $('#lay-side').addEventListener('change', (e) => {
   const it = item(selected), el = e.target;
@@ -843,6 +847,7 @@ $('#lay-side').addEventListener('change', (e) => {
   else if (el.id === 'lay-unit') { it.unit = el.value; it.pos = null; broken.delete(it.id); sync(); }
   else if (el.id === 'lay-lock') { it.lock = el.checked; commit(); apply(); list(); detail(); }
   else if (el.dataset.corner) setCorner(+el.dataset.corner, parseFloat(el.value));
+  else if (el.id === 'lay-ver') { const n = +el.value; if (n === it.versions.at(-1).n) delete it.show; else it.show = n; commit(); sync().then(detail); }
   else if (el.dataset.bed) {
     const b = [...bed()], v = parseFloat(el.value);
     if (v >= 10) { b[+el.dataset.bed] = v; host.job().scene.bed = b; localStorage.setItem('caliper-bed', JSON.stringify(b)); host.dirty(); } // the same printer next time, in any job
@@ -1057,6 +1062,52 @@ function drawMeasures() {
   labelsFor = null;
   draw();
 }
+// ----------------------------------------------------------------- versions
+// Every build of a part by the chat is kept (design/versions/NAME-vN.stl and .scad), so an earlier one can be looked
+// at in place, and work can go on from it. item.versions = [{ n, file, at, ask }]; item.show = the version on screen
+// when that is not the newest.
+const builtName = (it) => (/^design\/[^/]+\.stl$/i.test(it.file) ? it.file.slice(7, -4) : null);
+async function versionCall(it, extra = '') {
+  const r = await fetch(`api/version?dir=${encodeURIComponent(host.dir())}&name=${encodeURIComponent(builtName(it))}${extra}`, { method: 'POST', headers: { 'X-Caliper': '1' } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+/** Keep the part as it is built now as its next version. ask: what was asked for, to tell the versions apart. */
+async function keepVersion(it, ask) {
+  if (!builtName(it)) return;
+  try {
+    const j = await versionCall(it);
+    if (j.same && it.versions?.some((v) => v.n === j.n)) return;
+    (it.versions ||= []).push({ n: j.n, file: j.file || `design/versions/${builtName(it)}-v${j.n}.stl`, at: Date.now(), ask: (ask || '').replace(/\s+/g, ' ').trim().slice(0, 80) || undefined });
+    if (it.versions.length > 30) it.versions.splice(0, it.versions.length - 30);
+    host.dirty();
+  } catch { /* an older server, or the file is gone: the part itself is not affected */ }
+}
+function versionsBox(it) {
+  const vs = it.versions || [];
+  if (vs.length < 2) return '';
+  const newest = vs.at(-1).n, when = (v) => new Date(v.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const old = it.show && it.show !== newest;
+  return `<div class="sub" title="Every build of this part by the chat is kept. Pick one to see it in place of the newest">Versions</div>
+    <select id="lay-ver" aria-label="Version shown">${[...vs].reverse().map((v) => `<option value="${v.n}"${(it.show || newest) === v.n ? ' selected' : ''}>v${v.n}${v.n === newest ? ' (newest)' : ''} · ${when(v)}${v.ask ? ` · ${esc(v.ask)}` : ''}</option>`).join('')}</select>
+    ${old ? `<p class="note warn">You are looking at version ${it.show}. The chat keeps working on version ${newest}.</p><div class="row"><button id="lay-ver-new" title="Show the newest version again">Back to newest</button><button id="lay-ver-use" title="Make this version the current one: its file and its .scad replace the newest, and the chat goes on from here">Continue from v${it.show}</button></div>` : ''}`;
+}
+async function useVersion(it) {
+  const n = it.show;
+  try {
+    await versionCall(it, `&restore=${n}`);
+    delete it.show;
+    it.rev = Date.now();
+    await keepVersion(it, `back to version ${n}`);
+    await sync();
+    detail();
+    host.toast(`Version ${n} is the current one again. Tell the chat you went back to it, and ask for a new print copy when you need one.`, true);
+  } catch (e) {
+    host.toast(`Could not go back to version ${n}: ${e.message}`);
+  }
+}
+
 // -------------------------------------------------------------- print check
 // For a part that will be printed: does it fit the bed, does it lie flat, does anything hang in the air, how thin is it.
 const BED = [220, 220, 200];
@@ -1307,6 +1358,11 @@ function describe() {
   L.push('## Parts being designed', '');
   if (make.length) table(make, true); else L.push('None yet.', '');
   for (const t of make) { const bad = printOf(t).filter((r) => r.level !== 'ok'); if (bad.length) L.push(`- Print check of ${t.item.name}, standing as it does in the layout (bed ${bed().join(' × ')} mm): ${bad.map((r) => r.text).join('; ')}.`); }
+  for (const t of make) {
+    const it = t.item, last = it.versions?.at(-1);
+    if (it.show && last && it.show !== last.n) L.push(`- **${it.name}: I am looking at version ${it.show} of it, not the newest (${last.n}).** The sizes and the fit above are of version ${it.show}; its files are \`design/versions/${builtName(it)}-v${it.show}.stl\` and \`.scad\`. Ask me which one to go on from before changing it.`);
+    else if (last?.ask?.startsWith('back to version')) L.push(`- ${it.name}: I went ${last.ask}. \`${it.file.replace(/\.stl$/i, '.scad')}\` is that version again: go on from it.`);
+  }
   if (make.length) L.push('');
   L.push('## How it fits right now', '');
   if (clashes.length) for (const c of clashes) L.push(`- **${nameOf(c.a)} and ${nameOf(c.b)} overlap by ${r2(c.depth)} mm**${c.at ? ` near [${c.at.map(r2).join(', ')}]` : ''}.`);
@@ -1398,20 +1454,22 @@ export async function packLayout() {
  * The chat built or rebuilt these files of the design folder: bring each STL into the layout as a part to make.
  * It was designed in layout coordinates, so it goes exactly where its own numbers put it, and is locked there.
  */
-export async function adopt(files) {
+export async function adopt(files, ask = '') {
   if (!host?.job()) return [];
-  const got = [];
+  const got = [], built = [];
   for (const f of files) {
     if (!/\.stl$/i.test(f) || SKIP.test(f)) continue;
     const file = `design/${f}`;
     let it = items().find((i) => i.file === file);
-    if (it) it.rev = Date.now(); // same part, new shape: read the file again
+    if (it) { it.rev = Date.now(); delete it.show; } // same part, new shape: read the file again, and show the newest
     else {
       it = { id: uid(), name: pretty(file), file, role: 'make', color: nextColor('make'), unit: 'mm', pos: [0, 0, 0], rot: [0, 0, 0], lock: true, rev: Date.now() };
       items().push(it);
     }
     got.push(it.name);
+    built.push(it);
   }
+  for (const it of built) await keepVersion(it, ask);
   if (got.length && gl) await sync();
   else if (got.length) host.dirty();
   return got;
@@ -1444,6 +1502,8 @@ export async function render() {
   await sync();
   found = await host.refresh().catch(() => found);
   list();
+  // parts built before versions were kept: what they are now is their first version
+  for (const it of items()) if (it.role === 'make' && builtName(it) && !it.versions?.length) keepVersion(it, '');
 }
 /** Show a part of the photos in the layout: its 3D shape picked, or its row where a shape can be added. */
 export async function focusPart(partId) {

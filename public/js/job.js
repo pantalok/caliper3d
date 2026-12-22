@@ -1067,7 +1067,7 @@ $('#job-build').addEventListener('click', build);
 initAssist({
   job: () => job, dir: () => dir, dirty, pack, toast,
   /** The chat wrote these files into the design folder: new STLs join the 3D layout. Resolves to the names of the parts placed. */
-  built: (made) => adoptLayout(made),
+  built: (made, ask) => adoptLayout(made, ask),
   showLayout: () => setView('layout'),
 });
 initLayout({

@@ -33,7 +33,7 @@ chat, so nothing is entered twice.
 | 3 | Measured by hand versus the 3D model | done | `layout-save-5-hand-vs-model` |
 | 4 | Marks on parts: openings, holes, keep-clear | done | `layout-save-6-marks` |
 | 5 | Print check: fits the bed, lies flat, overhangs, thinnest wall | done | `layout-save-7-print-check` |
-| 6 | Versions of each part the chat builds | planned | |
+| 6 | Versions of each part the chat builds | done | `layout-save-8-versions` |
 | 7 | Caliper follows a moved part; measurements panel beside the view | planned | |
 
 ## Ideas kept for later

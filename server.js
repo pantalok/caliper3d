@@ -351,7 +351,7 @@ function listPics(dirArg) {
     for (const d of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
       if (d.name.startsWith('.') || d.name === 'node_modules') continue;
       const r = rel ? `${rel}/${d.name}` : d.name;
-      if (d.isDirectory()) { if (depth < 2) walk(r, depth + 1); }
+      if (d.isDirectory()) { if (depth < 2 && r !== 'design/versions') walk(r, depth + 1); } // kept versions of built parts are not parts of their own
       else if (d.isFile() && PIC_EXT.has(path.extname(d.name).toLowerCase())) out.push(r);
       else if (d.isFile() && SHAPE_EXT.has(path.extname(d.name).toLowerCase())) models.push(r);
     }
@@ -399,6 +399,35 @@ const server = http.createServer((req, res) => {
   }
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/chat')) return chatRoute(req, res, url);
+  // Keep a copy of a part the chat built (its STL and its .scad) as the next numbered version, or put a kept version back.
+  if (req.method === 'POST' && url.pathname === '/api/version') {
+    if (req.headers['x-caliper'] !== '1') return json(res, 403, { error: 'Forbidden' });
+    try {
+      const dir = expand(url.searchParams.get('dir') || ''), name = url.searchParams.get('name') || '', back = Number(url.searchParams.get('restore')) || 0;
+      if (!/^[\w][\w .-]{0,80}$/.test(name) || name.includes('..')) throw new Error('That file name is not allowed');
+      if (!fs.existsSync(path.join(dir, JOB_FILE))) throw new Error('This folder has no job yet');
+      const design = path.join(dir, 'design'), keep = path.join(design, 'versions'), stl = path.join(design, `${name}.stl`), scad = path.join(design, `${name}.scad`);
+      const kept = (n, ext) => path.join(keep, `${name}-v${n}.${ext}`);
+      if (back) {
+        if (!Number.isInteger(back) || !fs.existsSync(kept(back, 'stl'))) throw new Error('That version is no longer in the design folder');
+        fs.copyFileSync(kept(back, 'stl'), stl);
+        if (fs.existsSync(kept(back, 'scad'))) fs.copyFileSync(kept(back, 'scad'), scad);
+        return json(res, 200, { ok: true });
+      }
+      if (!fs.existsSync(stl)) throw new Error('That part has not been built');
+      fs.mkdirSync(keep, { recursive: true });
+      let last = 0;
+      for (const f of fs.readdirSync(keep)) { const m = f.startsWith(`${name}-v`) && f.slice(name.length + 2).match(/^(\d+)\.stl$/); if (m) last = Math.max(last, Number(m[1])); }
+      const same = (a, b) => fs.existsSync(a) === fs.existsSync(b) && (!fs.existsSync(a) || fs.readFileSync(a).equals(fs.readFileSync(b)));
+      if (last && same(kept(last, 'stl'), stl) && same(kept(last, 'scad'), scad)) return json(res, 200, { n: last, same: true }); // nothing changed since the last one kept
+      const n = last + 1;
+      fs.copyFileSync(stl, kept(n, 'stl'));
+      if (fs.existsSync(scad)) fs.copyFileSync(scad, kept(n, 'scad'));
+      return json(res, 200, { n, file: `design/versions/${name}-v${n}.stl` });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
   if (req.method === 'POST' && url.pathname === '/api/reveal') {
     // Show a job's folder (or its design or components folder) in the file manager. Only folders of a job, nothing else.
     if (req.headers['x-caliper'] !== '1') return json(res, 403, { error: 'Forbidden' });
