@@ -64,6 +64,91 @@ function linkParts() {
 }
 let linkTo = null; // the part of the photos that the next added file is the shape of
 
+// ------------------------------------------------------------ stand-in blocks
+// A part with no 3D file gets a plain box or cylinder of its measured size: enough to design around.
+/** A typed size in millimetres: "5.2 cm" -> 52. */
+function toMm(v) {
+  const m = String(v).match(/(\d+(?:\.\d+)?)\s*(mm|cm|in|ft|m)?/i);
+  return m ? Number(m[1]) * { mm: 1, cm: 10, in: 25.4, ft: 304.8, m: 1000 }[(m[2] || 'mm').toLowerCase()] : null;
+}
+/** The block a part's hand-measured sizes suggest, going by what each size is called: { shape, size: [x, y, z] }. */
+function guessBlock(p) {
+  const d = (p?.dims || []).map((x) => ({ v: toMm(x.value), l: x.label.toLowerCase() })).filter((x) => x.v > 0);
+  const find = (re) => d.find((x) => re.test(x.l))?.v;
+  const dia = find(/diam|outer|outside|\bod\b|ø/), len = find(/length|long/), wid = find(/width|wide/), hei = find(/height|tall|high|thick|depth|deep/);
+  if (dia && !wid) return { shape: 'cyl', size: [dia, dia, len ?? hei ?? ''] };
+  const rest = d.map((x) => x.v).filter((v) => ![len, wid, hei].includes(v)).sort((a, b) => b - a);
+  return { shape: 'box', size: [len ?? rest.shift() ?? '', wid ?? rest.shift() ?? '', hei ?? rest.shift() ?? ''] };
+}
+/** The triangles of a block, standing on the floor with its lowest corner at 0, 0, 0. */
+function blockShape({ shape, size: [x, y, z] }) {
+  const g = shape === 'cyl' ? new THREE.CylinderGeometry(x / 2, x / 2, z, 72).rotateX(Math.PI / 2).translate(x / 2, x / 2, z / 2) : new THREE.BoxGeometry(x, y, z).translate(x / 2, y / 2, z / 2);
+  const flat = g.toNonIndexed(), pos = flat.attributes.position.array;
+  g.dispose(); flat.dispose();
+  return pos;
+}
+let blockFor = null; // what the open form is for: { part } a part of the photos, { item } a block to change, or {} a new one
+function openBlock(target = {}) {
+  blockFor = target;
+  const it = target.item, p = ppart(target.part || it?.part), b = it?.block || (p ? guessBlock(p) : { shape: 'box', size: ['', '', ''] });
+  $('#blk-title').textContent = it ? `Sizes of ${it.name}` : p ? `A block for ${p.name || 'this part'}` : 'A block from sizes';
+  $('#blk-why').hidden = !!it;
+  $('#blk-name').value = it?.name || p?.name || '';
+  $('#blk-name').disabled = !!(it || p);
+  [0, 1, 2].forEach((i) => { $(`#blk-${i}`).value = b.size[i] === '' ? '' : Math.round(b.size[i] * 100) / 100; });
+  const hand = (p?.dims || []).filter((d) => d.value.trim());
+  $('#blk-hand').hidden = !hand.length;
+  $('#blk-hand').textContent = hand.length ? `You measured: ${hand.map((d) => `${d.value} ${d.label}`.trim()).join(' · ')}` : '';
+  $('#blk-ok').textContent = it ? 'Change the block' : 'Add the block';
+  $('#blk-msg').textContent = '';
+  blockForm(b.shape);
+  $('#lay-block').showModal();
+  (it || p ? $('#blk-0') : $('#blk-name')).focus();
+}
+function blockForm(shape) {
+  for (const b of document.querySelectorAll('#blk-shape button')) b.classList.toggle('on', b.dataset.shape === shape);
+  $('#blk-l0').textContent = shape === 'cyl' ? 'Diameter' : 'Length (X)';
+  $('#blk-w1').hidden = shape === 'cyl';
+}
+async function saveBlock() {
+  const shape = document.querySelector('#blk-shape button.on').dataset.shape, v = [0, 1, 2].map((i) => parseFloat($(`#blk-${i}`).value));
+  if (shape === 'cyl') v[1] = v[0];
+  const name = $('#blk-name').value.trim();
+  if (!name) return ($('#blk-msg').textContent = 'Give it a name.');
+  if (!v.every((x) => x > 0 && x < 5000)) return ($('#blk-msg').textContent = 'Type every size in mm.');
+  const block = { shape, size: v }, target = blockFor;
+  $('#lay-block').close();
+  try {
+    host.busy('Making the block…');
+    let it = target.item, file = it?.file;
+    if (!file) {
+      const base = name.replace(/[^\w .-]+/g, '_').replace(/^[^\w]+/, '').slice(0, 60) || 'part';
+      file = `components/${base}-block.stl`;
+      for (let n = 2; items().some((i) => i.file === file) || found.includes(file); n++) file = `components/${base}-block-${n}.stl`;
+    }
+    const r = await fetch(`api/save?dir=${encodeURIComponent(host.dir())}&name=${encodeURIComponent(file)}`, { method: 'POST', headers: { 'X-Caliper': '1' }, body: toSTL(blockShape(block), null) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    if (it) it.rev = Date.now(); // same part, new shape: it stays where it is
+    else {
+      it = addItem(file, 'have');
+      it.name = name;
+      if (target.part && ppart(target.part)) it.part = target.part;
+    }
+    it.block = block;
+    await sync();
+    detail();
+  } catch (e) {
+    host.toast(`Could not make the block: ${e.message}`);
+  } finally {
+    host.busy(false);
+  }
+}
+$('#lay-block form').addEventListener('submit', (e) => { e.preventDefault(); saveBlock(); });
+$('#blk-cancel').addEventListener('click', () => $('#lay-block').close());
+$('#blk-shape').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) blockForm(b.dataset.shape); });
+$('#lay-block').addEventListener('keydown', (e) => e.stopPropagation()); // typing a size is not a key for the layout
+$('#lay-block-btn').addEventListener('click', () => openBlock());
+
 // ------------------------------------------------------------------ scene
 function setup() {
   if (gl) return;
@@ -607,7 +692,7 @@ function row(it) {
       : t ? `${mm(t.size.x)} × ${mm(t.size.y)} × ${mm(t.size.z)} mm` : 'reading…';
   return `<li data-id="${it.id}" class="${it.id === selected ? 'sel' : ''}${hid ? ' hid' : ''}${hit.length ? ' clash' : ''}">
     <span class="sw" style="background:${esc(it.color)}"></span>
-    <span class="nm"><b>${esc(it.name)}${it.lock ? ' <i title="Locked in place">locked</i>' : ''}${it.part ? ' <i title="The same part as on the photos: one name and one colour for both">photo</i>' : ''}</b><small>${size}</small></span>
+    <span class="nm"><b>${esc(it.name)}${it.lock ? ' <i title="Locked in place">locked</i>' : ''}${it.part ? ' <i title="The same part as on the photos: one name and one colour for both">photo</i>' : ''}${it.block ? ' <i title="A plain block of the measured size, standing in for the real shape">block</i>' : ''}</b><small>${size}</small></span>
     <button class="ic${solo === it.id ? ' on' : ''}" data-act="solo" title="Show only this part. Click again to bring the others back">Only</button>
     <button class="ic${it.ghost ? ' on' : ''}" data-act="ghost" title="See-through: look past this part at what is inside or behind it">${ICON.ghost}</button>
     <button class="ic" data-act="eye" title="${it.hidden ? 'Show this part' : 'Hide this part'}">${it.hidden ? ICON.off : ICON.eye}</button>
@@ -618,7 +703,7 @@ function list() {
   const bare = shapeless().map((p) => `<li class="noshape" data-part="${p.id}" title="This part is on the photos but has no 3D shape yet">
     <span class="sw" style="border-color:${esc(p.color || '#8f9bab')}"></span>
     <span class="nm"><b>${esc(p.name || 'Unnamed part')}</b><small>no 3D shape yet</small></span>
-    <button class="mini" data-shape="file" title="Choose the STL or STEP file of this part">Add file…</button>
+    <button class="mini" data-shape="block" title="No 3D file of it? Make a plain block from the sizes you measured">Block…</button><button class="mini" data-shape="file" title="Choose the STL or STEP file of this part">File…</button>
   </li>`).join('');
   $('#lay-have').innerHTML = have.map(row).join('') + bare || '<li class="none">Nothing yet. Add the 3D files of the real things the new part has to fit: a board, an antenna, a battery.</li>';
   $('#lay-make').innerHTML = make.map(row).join('') || '<li class="none">Nothing yet. Parts designed in the chat appear here.</li>';
@@ -659,6 +744,7 @@ function detail() {
     <div id="lay-live"></div>
     <label class="check" title="A locked part cannot be moved by dragging, sliding or the arrow keys"><input type="checkbox" id="lay-lock"${it.lock ? ' checked' : ''}> Lock in place</label>
     ${move}
+    ${it.block ? '<button id="lay-resize" class="wide" title="This is a plain block standing in for the real part. Correct its length, width or height here">Change its sizes…</button>' : ''}
     <div class="row"><button id="lay-measure" title="Open this part alone in the measuring view: distances, holes, wall thickness">Measure it…</button><button id="lay-remove" title="Take this part out of the layout (Delete). Its file stays in the job folder">Remove</button></div>
     <details class="more"><summary>More</summary>
       <div class="seg wide" id="lay-role"><button data-role="have" class="${it.role !== 'make' ? 'on' : ''}" title="A real thing that exists and must not change">I have this</button><button data-role="make" class="${it.role === 'make' ? 'on' : ''}" title="A part that is being designed and will be printed">To make</button></div>
@@ -692,7 +778,11 @@ $('#lay-side').addEventListener('click', (e) => {
   const b = e.target.closest('button'), li = e.target.closest('li[data-id]');
   if (b?.dataset.file) return addFound(b.dataset.file);
   const bare = e.target.closest('li[data-part]');
-  if (bare) { if (b?.dataset.shape === 'file') { linkTo = bare.dataset.part; $('#lay-file').click(); } return; }
+  if (bare) {
+    if (b?.dataset.shape === 'file') { linkTo = bare.dataset.part; $('#lay-file').click(); }
+    else if (b?.dataset.shape === 'block') openBlock({ part: bare.dataset.part });
+    return;
+  }
   if (li && b?.dataset.act) {
     const it = item(li.dataset.id);
     if (b.dataset.act === 'solo') solo = solo === it.id ? null : it.id;
@@ -712,6 +802,7 @@ $('#lay-side').addEventListener('click', (e) => {
   else if (b.dataset.slide) slide(b.dataset.slide);
   else if (b.id === 'lay-measure') host.measure(`${host.dir()}/${it.file}`);
   else if (b.id === 'lay-remove') removeSelected();
+  else if (b.id === 'lay-resize') openBlock({ item: it });
 });
 $('#lay-side').addEventListener('change', (e) => {
   const it = item(selected), el = e.target;
@@ -1067,11 +1158,13 @@ function describe() {
   const L = ['# 3D layout', '', 'I placed 3D models of the real parts in one shared space, the way they should sit in the finished thing. Everything here is in that space: millimetres, Z up, the floor at Z = 0, X from left to right, Y from front to back. `layout.png` shows it from four sides.', ''];
   const table = (list, made) => {
     L.push(`| Name | Name in layout.scad | Space it takes up, X × Y × Z | Lowest corner | Highest corner |${made ? ' File |' : ''}`, `|---|---|---|---|---|${made ? '---|' : ''}`);
-    for (const t of list) { const b = boxOf(t), s = b.getSize(new THREE.Vector3()); L.push(`| ${t.item.name} | \`${names.get(t.item.id)}\` | ${r2(s.x)} × ${r2(s.y)} × ${r2(s.z)} | ${vec(b.min)} | ${vec(b.max)} |${made ? ` \`${t.item.file}\` |` : ''}`); }
+    for (const t of list) { const b = boxOf(t), s = b.getSize(new THREE.Vector3()); L.push(`| ${t.item.name}${t.item.block ? ' (stand-in block)' : ''} | \`${names.get(t.item.id)}\` | ${r2(s.x)} × ${r2(s.y)} × ${r2(s.z)} | ${vec(b.min)} | ${vec(b.max)} |${made ? ` \`${t.item.file}\` |` : ''}`); }
     L.push('');
   };
   L.push('## Parts I have', '', have.length ? 'These exist. They must not be changed, and they stay where I put them unless I say otherwise.' : 'None yet.', '');
   if (have.length) table(have, false);
+  const blocks = have.filter((t) => t.item.block);
+  if (blocks.length) L.push(`${blocks.map((t) => `**${t.item.name}**`).join(', ')} ${blocks.length > 1 ? 'are stand-in blocks' : 'is a stand-in block'}: I have no 3D file, so a plain ${blocks.length > 1 ? 'box or cylinder' : blocks[0].item.block.shape === 'cyl' ? 'cylinder' : 'box'} of the size I measured stands in for the real shape. The outer size is right; plugs, buttons and rounded corners are not shown. Ask me where they are if it matters.`, '');
   const linked = have.filter((t) => ppart(t.item.part));
   if (linked.length) L.push(`${linked.map((t) => `**${t.item.name}**`).join(', ')} ${linked.length > 1 ? 'are' : 'is'} also on my photos under the same name: BRIEF.md has the sizes I measured by hand on ${linked.length > 1 ? 'them' : 'it'}. Where a hand measurement and the 3D model disagree, tell me.`, '');
   L.push('The space a part takes up is the box around it. The real shape is usually smaller in places (see the picture): ask me before relying on a detail you cannot see, such as which side a plug goes in.', '');
