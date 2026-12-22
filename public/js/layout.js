@@ -926,9 +926,37 @@ $('#lay-bar').addEventListener('click', (e) => {
   else if (b?.id === 'lay-cal-btn') setTool(tool === 'caliper' ? null : 'caliper');
   else if (b?.id === 'lay-mark-btn') setTool(tool === 'mark' ? null : 'mark');
   else if (b?.id === 'lay-xray') setXray(!xray);
+  else if (b?.id === 'lay-focus') focus();
 });
 // files dropped on the layout are added to it (anywhere else on the page they open on their own, as before)
 const lay = $('#lay');
+// Each panel folds away behind the thin strip at its edge; Focus folds all of them and brings back what was open
+let fold = {};
+try { fold = JSON.parse(localStorage.getItem('caliper-fold')) || {}; } catch { /* first run */ }
+const NAMES = { job: 'job panel', side: 'part list', meas: 'measurements' };
+function folds() {
+  document.body.classList.toggle('fold-job', !!fold.job);
+  lay.classList.toggle('fold-side', !!fold.side);
+  lay.classList.toggle('bare', !things.size);
+  for (const g of lay.querySelectorAll('.lay-grip')) {
+    const shut = g.dataset.fold === 'meas' ? !show.meas : !!fold[g.dataset.fold];
+    g.classList.toggle('shut', shut);
+    g.title = `${shut ? 'Show' : 'Hide'} the ${NAMES[g.dataset.fold]}`;
+  }
+  $('#lay-focus').classList.toggle('on', !!fold.job && !!fold.side && !show.meas);
+}
+function setFold(k, on) {
+  if (k === 'meas') { if (show.meas === on) $('#lay-meas-btn').click(); }
+  else { fold[k] = on; localStorage.setItem('caliper-fold', JSON.stringify({ job: fold.job, side: fold.side })); }
+  folds();
+}
+function focus() {
+  const on = !(fold.job && fold.side && !show.meas);
+  if (on) fold.back = { job: !fold.job, side: !fold.side, meas: show.meas };
+  const b = fold.back || { job: true, side: true };
+  for (const k of ['job', 'side', 'meas']) if (on) setFold(k, true); else if (b[k]) setFold(k, false);
+}
+lay.addEventListener('click', (e) => { const g = e.target.closest('.lay-grip'); if (g) setFold(g.dataset.fold, !g.classList.contains('shut')); });
 lay.addEventListener('dragover', (e) => { e.preventDefault(); lay.classList.add('over'); });
 lay.addEventListener('dragleave', (e) => { if (!lay.contains(e.relatedTarget)) lay.classList.remove('over'); });
 lay.addEventListener('drop', (e) => {
@@ -959,6 +987,7 @@ window.addEventListener('keydown', (e) => {
   else if (mod && k.toLowerCase() === 'y') stepOn();
   else if (mod) return;
   else if (k.toLowerCase() === 'x') setXray(!xray);
+  else if (k.toLowerCase() === 'f') focus();
   else if (k === 'Escape') { if (calFrom) { calFrom = calTo = null; drawMeasures(); table(); } else if (tool) setTool(null); else select(null); }
   else if (selected && k.startsWith('Arrow')) {
     const { right, up } = screenAxes(), v = k === 'ArrowRight' ? right : k === 'ArrowLeft' ? right.map((x) => -x) : k === 'ArrowUp' ? up : up.map((x) => -x);
@@ -1276,6 +1305,7 @@ function table() {
   const el = $('#lay-meas'), t = thing();
   el.hidden = !show.meas || !things.size;
   $('#lay-meas-btn').classList.toggle('on', show.meas);
+  folds();
   $('#lay-cal-btn').classList.toggle('on', tool === 'caliper');
   $('#lay-gl').classList.toggle('cal', !!tool);
   $('#lay-mark-btn').classList.toggle('on', tool === 'mark');

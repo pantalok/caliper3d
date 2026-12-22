@@ -187,6 +187,7 @@
       </div>
     </div>
     <div id="lay" class="only-job" hidden>
+      <button class="lay-grip" data-fold="job" aria-label="Hide or show the job panel"></button>
       <div id="lay-side">
         <button id="lay-add" class="primary wide" title="Add the 3D file of a real part: STL or STEP. It is copied into this job's folder">+ Add a 3D part…</button>
         <input id="lay-file" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep" multiple hidden>
@@ -208,6 +209,7 @@
         <div id="lay-where"></div>
         <button id="lay-chat" class="wide" title="Open the chat next to the layout and ask for a box, a mount or a change. It sees the parts where you put them">Ask the chat to design a part…</button>
       </div>
+      <button class="lay-grip" data-fold="side" aria-label="Hide or show the part list"></button>
       <div id="lay-view" class="s0">
        <div id="lay-stage">
         <canvas id="lay-gl"></canvas>
@@ -217,7 +219,7 @@
           <span class="sep"></span>
           <button data-look="top" title="Look straight down">Top</button><button data-look="front" title="Look from the front">Front</button><button data-look="right" title="Look from the right">Right</button>
           <span class="sep"></span>
-          <button id="lay-xray" class="toggle" title="See through the parts (X). Pick a part and it stays solid while the others turn see-through, so you see it in its place">X-ray</button><button id="lay-all" title="Show every part again, solid">Show all</button>
+          <button id="lay-xray" class="toggle" title="See through the parts (X). Pick a part and it stays solid while the others turn see-through, so you see it in its place">X-ray</button><button id="lay-all" title="Show every part again, solid">Show all</button><button id="lay-focus" class="toggle" title="Only the 3D view (F): hides the job panel, the part list and the measurements. Press again to bring back what was open">Focus</button>
           <span class="sep"></span>
           <button id="lay-undo" title="Undo the last change to the layout (⌘Z / Ctrl+Z)" disabled>↶ Undo</button><button id="lay-redo" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>↷ Redo</button>
           <span class="sep"></span>
@@ -238,6 +240,7 @@
         <div id="lay-empty" class="empty"><div class="empty-card"><strong>Build around the parts you have</strong><span>1. Drop the 3D files of the real parts here (STL or STEP): a board, an antenna, a battery.</span><span>2. Put them where they should sit.</span><span>3. Ask the chat for the box or mount that fits them, and see it here.</span></div></div>
        </div>
       </div>
+      <button class="lay-grip" data-fold="meas" aria-label="Hide or show the measurements"></button>
       <div id="lay-meas" hidden></div>
     </div>
     <div id="partbar" class="only-job" role="toolbar" aria-label="Parts: pick one, then drag a box around it in the photo"></div>
@@ -548,6 +551,7 @@
         <li><b>Print check</b>, on a picked part that is to be made, says whether it fits the printer bed, how much of it rests on the bed, how much hangs in the air and needs support (and whether another way of lying down is better), and about how thin its thinnest wall is. Set your bed size once under <b>Printer bed</b>. It judges the part as it stands in the layout; the slicer has the last word.</li>
         <li><b>Mark</b> puts a named mark on a part: click the spot, then say what is there. <b>Needs an opening</b> is for a plug, button or light, <b>Screw hole</b> for a mounting hole, <b>Keep clear</b> for an antenna or sensor. Type its size and its outline is drawn on the part. Marks move with the part, are listed on the picked part (click one to change it), and the chat is told where each is and which way it faces.</li>
         <li><b>X-ray</b> (<kbd>X</kbd>) makes the parts see-through. Pick a part and it stays solid while the others stay see-through, so you see a board inside its box without hiding anything. Pointing at a part in a list lights it up in the view.</li>
+        <li><b>Focus</b> (<kbd>F</kbd>) leaves only the 3D view. Each panel can also be folded away on its own: click the thin strip with the arrow at its edge, and click it again to bring the panel back.</li>
         <li>With <b>Measurements</b> on and no part picked, <b>How the parts sit together</b> lists every two parts that are close: overlapping, touching, or their tightest gap. Gaps smaller than the number you set (0.3 mm to start with) are red, in the list and in the view: a printed part needs some play to go in.</li>
         <li><b>Measurements</b> opens a list with the size of every part. Pick a part (in the list or the view) and the view shows its size and the room on each of its six sides, with the list saying which part each side meets. <b>Gap to each part</b> lists the gaps one neighbour at a time; point at one to see only those in the view. <b>Copy</b> copies it all as text.</li>
         <li><b>Caliper</b> measures by hand: click two points on the parts and the distance stays in the view and in the list, with its X, Y and Z parts. Clicks snap to corners. Use <b>Cut open</b> to reach inside. Name a measurement in the list, <b>×</b> removes it, <kbd>Esc</kbd> stops measuring. The chat is told your caliper measurements. Each end stays on the part you clicked, so a measurement follows when you move a part.</li>

@@ -35,6 +35,8 @@ chat, so nothing is entered twice.
 | 5 | Print check: fits the bed, lies flat, overhangs, thinnest wall | done | `layout-save-7-print-check` |
 | 6 | Versions of each part the chat builds | done | `layout-save-8-versions` |
 | 7 | Caliper follows a moved part; measurements panel beside the view | done | `layout-save-9-follow-dock` |
+| 8 | Calmer part list; hint how to move a part; warning when the cut hides the picked part | done | `layout-save-11-calmer-list`, `layout-save-12-cut-hint` |
+| 9 | Fold each panel away at its edge; Focus (F) leaves only the 3D view | done | `layout-save-13-fold` |
 
 ## Ideas kept for later
 

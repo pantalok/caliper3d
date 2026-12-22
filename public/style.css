@@ -798,3 +798,13 @@ body.lay #right { display: none; }
 #lay-bare-box ul { margin-top: 5px; }
 #lay-side h3[hidden], .lay-list[hidden] { display: none; }
 #lay-hint.warn { color: #1a1200; background: var(--accent); font-weight: 600; white-space: normal; max-width: 60%; }
+/* 3D layout: fold a panel away to give the view the room */
+.lay-grip { flex: none; width: 13px; height: auto; min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--panel-2); color: var(--muted); font-size: 10px; line-height: 1; cursor: pointer; }
+.lay-grip:hover { background: var(--line); color: var(--accent); }
+.lay-grip::before { content: '\2039'; font-size: 15px; }
+.lay-grip[data-fold=meas]::before, .lay-grip.shut::before { content: '\203A'; }
+.lay-grip[data-fold=meas].shut::before { content: '\2039'; }
+#lay.float .lay-grip[data-fold=job], #lay.bare .lay-grip[data-fold=meas] { display: none; }
+#lay.fold-side #lay-side { display: none; }
+body.lay.fold-job #app { grid-template-columns: 0 minmax(0, 1fr) 0; }
+body.lay.fold-job #left { display: none; }
