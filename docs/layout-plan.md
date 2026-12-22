@@ -44,3 +44,19 @@ chat, so nothing is entered twice.
 - A sample job (board + antenna + tray) to learn on.
 - The 3D layout in the online version, without the local server.
 - After a test print: type what was tight or loose, and the next build corrects the clearance.
+
+## What was tested, and what was not
+
+Each step was checked in a headless browser on made-up jobs (a board, an antenna, a tray, one drawn photo) and by
+`npm test` (the fit and print-check maths against shapes with known answers).
+
+Not yet tried: a real downloaded board model with many triangles, STEP files as layout parts, a live chat run that
+rebuilds a part (versions were checked by swapping the file by hand), and the layout as a floating window.
+
+## Known rough edges
+
+- The print check judges the part as it stands in the layout, not the print copy (`NAME.print.stl`).
+- The thinnest wall is an estimate from a sample of the surface; sharp edges and chamfers can read thinner than they are.
+- Going back to an earlier version does not rebuild the print copy: ask the chat for a new one.
+- Marks are placed where clicked, without snapping; type the size to get an outline.
+- With the measurements open on a narrow window the bottom bar wraps to two rows.
