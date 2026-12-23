@@ -18,7 +18,7 @@ copy(path.join(root, 'samples/plate-with-hole.stl'), 'samples/plate-with-hole.st
 // The demo page: the video and its step pictures, playable straight from the hosted site (demo.html).
 for (const f of ['demo.html', 'demo.mp4', ...fs.readdirSync(path.join(root, 'docs/demo')).map((n) => `demo/${n}`)]) copy(path.join(root, 'docs', f), f);
 
-for (const f of ['build/three.module.js', 'build/three.core.js', 'examples/jsm/controls/OrbitControls.js', 'examples/jsm/loaders/STLLoader.js', 'LICENSE']) copy(nm(`three/${f}`), `vendor/three/${f}`);
+for (const f of ['build/three.module.js', 'build/three.core.js', 'examples/jsm/controls/OrbitControls.js', 'examples/jsm/loaders/STLLoader.js', 'examples/jsm/lines/LineSegments2.js', 'examples/jsm/lines/LineSegmentsGeometry.js', 'examples/jsm/lines/LineMaterial.js', 'LICENSE']) copy(nm(`three/${f}`), `vendor/three/${f}`);
 for (const f of ['build/index.module.js', 'LICENSE']) copy(nm(`three-mesh-bvh/${f}`), `vendor/three-mesh-bvh/${f}`);
 for (const f of ['occt-import-js.js', 'occt-import-js.wasm', 'license.occt-import-js.txt', 'license.occt.txt']) copy(nm(`occt-import-js/dist/${f}`), `vendor/occt/${f}`);
 fs.writeFileSync(path.join(dist, '.nojekyll'), '');
