@@ -4,6 +4,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { showBrief, download } from './brief.js';
 import { isImageName, openImage, setMode, is2D, api as imageApi } from './image2d.js';
+import { mount, mounted } from './webfs.js';
 import { offer as offerJob, open as openJob, api as jobApi } from './job.js';
 import { buildTopology, pickFace, relateFaces, circleFrom3, closestOnSegment, cornerPos, triNormal } from './analysis.js';
 
@@ -1059,7 +1060,8 @@ async function browse(dir) {
   const sep = j.dir.includes('\\') ? '\\' : '/';
   const parts = j.dir.split(sep).filter(Boolean);
   let acc = sep === '/' ? '' : null;
-  $('#crumbs').innerHTML = (sep === '/' ? `<a data-dir="/">/</a>` : '') + parts.map((s) => {
+  // a folder picked in the online version is the top: there is nothing above it to go to
+  $('#crumbs').innerHTML = (sep === '/' && !mounted() ? `<a data-dir="/">/</a>` : '') + parts.map((s) => {
     acc = acc === null ? s : `${acc}${sep}${s}`;
     return `<a data-dir="${esc(acc)}">${esc(s)}</a>`;
   }).join(` ${sep === '/' ? '/' : '\\'} `);
@@ -1166,22 +1168,15 @@ async function droppedFiles(dt) {
   return out;
 }
 $('#open-btn').addEventListener('click', () => $('#file-input').click());
-/** Every file under a folder the user picked. Chrome asks to "view" the folder; where that is missing the plain folder input is used. */
-async function folderFiles(dir, out = []) {
-  for await (const h of dir.values()) {
-    if (h.kind === 'file') out.push(await h.getFile());
-    else if (!h.name.startsWith('.') && h.name !== 'node_modules') await folderFiles(h, out);
-  }
-  return out;
-}
+// Online, Chrome and Edge can be given a folder to read and save into: it then works like a folder of the local app,
+// jobs included. Other browsers get the files of the folder as a list to look through.
 $('#folder-btn').addEventListener('click', async () => {
   if (!window.showDirectoryPicker) return $('#folder-input').click();
-  let dir;
-  try { dir = await window.showDirectoryPicker(); } catch (e) { if (e?.name !== 'AbortError') $('#folder-input').click(); return; }
-  busy('Reading the folder…');
-  let files = [];
-  try { files = await folderFiles(dir); } catch { toast('Could not read that folder'); } finally { busy(false); }
-  if (files.length) await takeFiles(files); else toast('No models or pictures in that folder');
+  let handle;
+  try { handle = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { if (e?.name !== 'AbortError') $('#folder-input').click(); return; }
+  picked = []; pickedAt = -1; showPicked();
+  document.body.classList.add('webfs');
+  if (!(await browse(mount(handle)))) document.body.classList.remove('webfs');
 });
 for (const id of ['#file-input', '#folder-input']) $(id).addEventListener('change', async (e) => {
   const files = [...e.target.files];

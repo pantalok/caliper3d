@@ -90,7 +90,7 @@
       <h2>Open</h2>
       <div class="row">
         <button id="open-btn" class="primary" title="Pick one file, or several at once: hold Shift or ⌘/Ctrl while clicking. Several become a list you can click through">Choose files…</button>
-        <button id="folder-btn" title="Pick a folder: every model and picture in it is listed, to click through. The files stay on your computer">Folder…</button>
+        <button id="folder-btn" title="Pick a folder on your computer to work in. Its models and pictures are listed, and a job (photos, named parts, sizes, 3D layout) can be started and is saved into that folder. Nothing is uploaded. Needs Chrome or Edge; other browsers only list the files">Folder…</button>
         <button id="sample-btn" title="Open a small example part: a 60 x 40 x 10 mm plate with a 12 mm hole">Sample</button>
         <input id="file-input" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep,.png,.jpg,.jpeg,.webp,.gif,.bmp,.heic,.heif" multiple hidden>
         <input id="folder-input" type="file" webkitdirectory multiple hidden>
@@ -99,7 +99,7 @@
         <input id="path-input" type="text" spellcheck="false" autocomplete="off" placeholder="Paste a file or folder path" aria-label="File or folder path">
         <button type="submit" title="Go">Go</button>
       </form>
-      <p id="static-note" class="muted">Files open in your browser and are never uploaded. Choose files or a folder, drop them on the view, or paste a picture.</p>
+      <p id="static-note" class="muted">Files open in your browser and are never uploaded. Choose files, drop them on the view, or paste a picture. <b>Folder…</b> opens a whole folder to work in, and a job can be started and saved there.</p>
       <div id="picked-box" hidden><h3>Files you chose <span id="picked-n" class="muted"></span><button id="picked-clear" class="mini" title="Clear this list. The files themselves are not touched">×</button></h3><ul id="picked" class="files" aria-label="Files you chose"></ul></div>
       <button id="job-start" class="wide" hidden title="Work through all the photos in this folder as one job: tag them to parts, add sizes, and build a package for an AI to design from"></button>
       <div id="crumbs"></div>
@@ -415,6 +415,7 @@
         <li><b>File list</b> (left): click a folder to enter it, a file to open it. <code>..</code> goes up. Click a part of the path above the list to jump there.</li>
         <li><b>Path box</b>: paste a file or folder path and press Enter. <code>~</code> works for your home folder.</li>
         <li><b>Choose files…</b>, or <b>drag files</b> onto the view. Pick or drop several at once (or a folder) and they become a list to click through.</li>
+        <li><b>Online version, Folder…</b> (Chrome or Edge): pick a folder and allow the page to view and save in it. It is then listed like in the installed app, and <b>Start a job from N photos here</b> works; the job is saved into that folder. After reloading the page, pick the folder again. The chat needs the installed app.</li>
         <li><b>HEIC photos</b> (iPhone): where the browser cannot read them, the app asks once whether to load a decoder (about 2 MB). The photo is converted in your browser and not uploaded.</li>
         <li><b>Paste</b> (⌘V / Ctrl+V) a screenshot or copied picture to open it in 2D.</li>
         <li>From the terminal: <code>node server.js ~/path/to/part.step</code> opens a file directly.</li>

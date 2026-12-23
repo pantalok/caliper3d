@@ -113,6 +113,7 @@ async function checkStatus() {
   if (!ok) {
     $('#chat-gate-text').textContent = status.installed
       ? 'Sign in with your Claude account to chat about this job here. It uses your own Claude subscription.'
+      : status.hosted ? 'The chat is not part of the online version: it runs a program on your own computer to design and build parts. Everything else in this job works here and is saved in your folder. For the chat, install Caliper3D and open this same folder with it.'
       : 'Chat needs the Claude Code program on this computer. Install it from claude.com/claude-code, then come back here.';
     $('#chat-login').hidden = !status.installed;
   } else {

@@ -38,6 +38,7 @@ chat, so nothing is entered twice.
 | 8 | Calmer part list; hint how to move a part; warning when the cut hides the picked part | done | `layout-save-11-calmer-list`, `layout-save-12-cut-hint` |
 | 9 | Fold each panel away at its edge; Focus (F) leaves only the 3D view | done | `layout-save-13-fold` |
 | 10 | Online and local: choose several files or a folder at once; HEIC photos decoded in the browser after asking once | done | `layout-save-15-files-heic` |
+| 11 | Online jobs in Chrome and Edge: a picked folder stands in for the local server (browse, start a job, save, 3D layout); chat stays local | done | `layout-save-16-online-jobs` |
 
 ## Ideas kept for later
 

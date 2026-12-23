@@ -25,7 +25,7 @@ The details are under [Job: a folder of photos to a package for an AI](#job-a-fo
 
 ## Use it
 
-**Online:** https://pantalok.github.io/caliper3d/ (choose one or several files, or a whole folder; drag and drop them; or paste a picture. Several files become a list to click through. Jobs, the 3D layout and the chat need the app on your own machine).
+**Online:** https://pantalok.github.io/caliper3d/ (choose one or several files, or a whole folder; drag and drop them; or paste a picture. Several files become a list to click through. In Chrome or Edge, **Folder…** opens a folder to work in: a job with photos, named parts, sizes and the 3D layout can be started there and is saved into that folder, with nothing uploaded. Only the chat needs the app on your own machine).
 
 **On your computer** (adds a folder list and opening files by path; needs Node 18 or newer):
 

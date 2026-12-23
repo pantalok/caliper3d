@@ -342,7 +342,7 @@ ol.steps textarea { margin: 5px 0 0; }
 /* ---- hosted (no local server): no folder browsing */
 #static-note { display: none; margin: 0; }
 body.hosted #static-note { display: block; }
-body.hosted #path-form, body.hosted #crumbs, body.hosted #files { display: none; }
+body.hosted #path-form, body.hosted:not(.webfs) #crumbs, body.hosted:not(.webfs) #files, body.hosted button[data-show] { display: none; }
 #sample-btn { flex: none; }
 
 /* ---- job: a folder of photos worked into a package for an AI */

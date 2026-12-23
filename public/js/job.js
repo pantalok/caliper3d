@@ -2,6 +2,7 @@
 // A job has parts (things that exist, and things to design), photos tagged to those parts,
 // sizes per part, and how the new parts join the existing ones. It is saved as
 // caliper-job.json in the photo folder; the package is a zip written next to it.
+import { mounted, pictureURL } from './webfs.js';
 import { state as pic, hooks, openImage, setTool, setMode, rotate, uncrop, renderSaved, changed as picChanged, is2D, remove as picRemove, toScreen, amend, splitSize } from './image2d.js';
 import { showBrief } from './brief.js';
 import { init as initAssist, reset as resetAssist, renderNotes, renderChat } from './assist.js';
@@ -35,6 +36,8 @@ function giveColors() {
 }
 const rec = (name) => (job.photos[name] ||= { parts: [], view: '', caption: '', skip: false, d: null });
 const fileURL = (name, max) => `api/file?path=${encodeURIComponent(`${dir}/${name}`)}${max ? `&max=${max}` : ''}`;
+/** The address for a picture element. Online, with a folder standing in for the server, the picture is made in the browser. */
+const picURL = (name, max) => (mounted() ? pictureURL(`${dir}/${name}`, max) : fileURL(name, max));
 const short = (name) => name.split('/').pop();
 
 // ---------------------------------------------------------------- saving
@@ -200,7 +203,7 @@ function renderStrip() {
   $('#strip').innerHTML = files.map((f, i) => {
     const r = job.photos[f];
     const dots = (r?.parts || []).filter(part).map((id) => `<i class="dot" style="background:${color(id)}" title="${esc(part(id).name)}"></i>`).join('');
-    return `<button class="ph${f === current ? ' current' : ''}${r?.skip ? ' skip' : ''}" data-name="${esc(f)}" title="${esc(f)}${r?.caption ? `: ${esc(r.caption)}` : ''}"><img loading="lazy" alt="" src="${esc(fileURL(f, 240))}"><span class="n">${i + 1}</span><span class="dots">${dots || (r?.skip ? '' : '<i class="q">?</i>')}</span></button>`;
+    return `<button class="ph${f === current ? ' current' : ''}${r?.skip ? ' skip' : ''}" data-name="${esc(f)}" title="${esc(f)}${r?.caption ? `: ${esc(r.caption)}` : ''}"><img loading="lazy" alt="" src="${esc(picURL(f, 240))}"><span class="n">${i + 1}</span><span class="dots">${dots || (r?.skip ? '' : '<i class="q">?</i>')}</span></button>`;
   }).join('');
 }
 function renderBar() {
@@ -588,7 +591,7 @@ function renderAsm() {
     const sizes = made ? '' : n.dims.filter((d) => d.value.trim()).slice(0, 4).map((d) => `<li><b>${esc(d.value)}</b> ${esc(d.label)}</li>`).join('');
     return `<div class="acard${made ? ' made' : ''}" data-id="${n.id}" style="left:${at.x}px;top:${at.y}px">
       <div class="ahead">${made ? '<span class="tag make">to make</span>' : `<i class="dot" style="background:${color(n.id)}"></i>`}${made ? `<input type="text" class="aname" value="${esc(n.name)}" placeholder="Name, e.g. Connector" aria-label="Name of the piece to make">` : `<span class="aname">${esc(n.name) || 'Unnamed part'}</span>`}${made ? '<button class="x" data-act="del" title="Remove this piece and its connections" aria-label="Remove">×</button>' : ''}</div>
-      ${made ? `<textarea class="anote" rows="2" placeholder="Anything about it: straight or angled, how long…" aria-label="Notes">${esc(n.notes || '')}</textarea>` : `${f ? `<div class="apic"><div class="aimg" style="background-image:url('${esc(fileURL(f, 240))}');transform:rotate(${at.rot || 0}deg)"></div><button class="mini" data-act="rot" title="Turn this picture a quarter, so the part points the way it does in the assembly">⟳ Turn</button>${order.length > 1 ? `<button class="mini" data-act="pic" title="Show another photo of this part">Photo ${((at.pic || 0) % order.length) + 1}/${order.length} ▸</button>` : ''}</div>` : ''}${sizes ? `<ul class="sizes">${sizes}</ul>` : ''}`}
+      ${made ? `<textarea class="anote" rows="2" placeholder="Anything about it: straight or angled, how long…" aria-label="Notes">${esc(n.notes || '')}</textarea>` : `${f ? `<div class="apic"><div class="aimg" style="background-image:url('${esc(picURL(f, 240))}');transform:rotate(${at.rot || 0}deg)"></div><button class="mini" data-act="rot" title="Turn this picture a quarter, so the part points the way it does in the assembly">⟳ Turn</button>${order.length > 1 ? `<button class="mini" data-act="pic" title="Show another photo of this part">Photo ${((at.pic || 0) % order.length) + 1}/${order.length} ▸</button>` : ''}</div>` : ''}${sizes ? `<ul class="sizes">${sizes}</ul>` : ''}`}
       <button class="port" title="Drag from here to another card to connect the two" aria-label="Connect to another card">●</button>
     </div>`;
   };

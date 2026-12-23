@@ -11,9 +11,10 @@ export function isHeic(name, buffer) {
   return s(4) === 'ftyp' && BRANDS.has(s(8));
 }
 
+let asking = null; // one question at a time, however many photos wait for the answer
 function ask(name) {
   try { if (localStorage.getItem(KEY) === 'yes') return Promise.resolve(true); } catch { /* ask */ }
-  return new Promise((resolve) => {
+  return (asking ||= new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'laydlg';
     d.id = 'heic-ask';
@@ -30,7 +31,7 @@ function ask(name) {
       resolve(yes);
     });
     d.showModal();
-  });
+  }).finally(() => { asking = null; }));
 }
 
 let worker = null, seq = 0;
