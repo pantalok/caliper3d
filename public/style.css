@@ -107,18 +107,18 @@ h2 {
 #crumbs a { color: var(--text); cursor: pointer; text-decoration: none; }
 #crumbs a:hover { color: var(--accent); }
 #files { list-style: none; margin: 0 -12px; padding: 0; overflow-y: auto; flex: 1; min-height: 60px; }
-#files li {
+#files li, #picked li {
   display: flex; gap: 8px; align-items: baseline;
   padding: 4px 12px; cursor: pointer; white-space: nowrap;
 }
-#files li:hover { background: var(--panel-2); }
-#files li.current { background: #2c2510; color: var(--accent); }
-#files li .nm { overflow: hidden; text-overflow: ellipsis; flex: 1; }
-#files li .sz { color: var(--muted); font: 11px var(--mono); }
-#files li.dir .nm::before { content: "▸ "; color: var(--muted); }
-#files li.file .nm { font-weight: 500; }
-#files li.note { color: var(--muted); cursor: default; white-space: normal; }
-#files li.note:hover { background: none; }
+#files li:hover, #picked li:hover { background: var(--panel-2); }
+#files li.current, #picked li.current { background: #2c2510; color: var(--accent); }
+#files li .nm, #picked li .nm { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+#files li .sz, #picked li .sz { color: var(--muted); font: 11px var(--mono); }
+#files li.dir .nm::before, #picked li.dir .nm::before { content: "▸ "; color: var(--muted); }
+#files li.file .nm, #picked li.file .nm { font-weight: 500; }
+#files li.note, #picked li.note { color: var(--muted); cursor: default; white-space: normal; }
+#files li.note:hover, #picked li.note:hover { background: none; }
 
 dl#info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 dl#info dt { color: var(--muted); }
@@ -808,3 +808,11 @@ body.lay #right { display: none; }
 #lay.fold-side #lay-side { display: none; }
 body.lay.fold-job #app { grid-template-columns: 0 minmax(0, 1fr) 0; }
 body.lay.fold-job #left { display: none; }
+/* files chosen or dropped several at once */
+body:not(.hosted) #folder-btn { display: none; }
+#picked-box[hidden] { display: none; }
+#picked-box h3 { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+#picked-box h3 button { margin-left: auto; }
+#picked { max-height: 46vh; overflow: auto; }
+
+#picked { list-style: none; margin: 0 -12px; padding: 0; }

@@ -7,6 +7,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 import { showBrief, download } from './brief.js';
 
+import { isHeic, heicBitmap } from './heic.js';
 const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i;
 export const isImageName = (n) => IMG_EXT.test(n);
 export const is2D = () => document.body.classList.contains('mode-2d');
@@ -513,7 +514,13 @@ export function uncrop() {
 }
 
 export async function openImage(name, buffer, opts = {}) {
-  const img = await createImageBitmap(new Blob([buffer]));
+  let img;
+  try {
+    img = await createImageBitmap(new Blob([buffer]));
+  } catch (e) {
+    if (!isHeic(name, buffer)) throw e;
+    img = await heicBitmap(name, buffer); // asks before it fetches the decoder
+  }
   state.src = img;
   state.rot = 0;
   state.crop = null;

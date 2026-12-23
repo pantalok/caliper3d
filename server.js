@@ -44,6 +44,7 @@ const STATIC = [
   ['/vendor/three/', pkgDir('three')],
   ['/vendor/three-mesh-bvh/', pkgDir('three-mesh-bvh')],
   ['/vendor/occt/', path.join(pkgDir('occt-import-js'), 'dist')],
+  ['/vendor/heif/', path.join(pkgDir('libheif-js'), 'libheif-wasm')],
   ['/samples/', path.join(ROOT, 'samples')],
   ['/', path.join(ROOT, 'public')],
 ];

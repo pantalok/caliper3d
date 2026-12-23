@@ -25,7 +25,7 @@ The details are under [Job: a folder of photos to a package for an AI](#job-a-fo
 
 ## Use it
 
-**Online:** https://pantalok.github.io/caliper3d/ (open a file with Choose file, drag and drop, or paste a picture).
+**Online:** https://pantalok.github.io/caliper3d/ (choose one or several files, or a whole folder; drag and drop them; or paste a picture. Several files become a list to click through. Jobs, the 3D layout and the chat need the app on your own machine).
 
 **On your computer** (adds a folder list and opening files by path; needs Node 18 or newer):
 
@@ -75,8 +75,9 @@ Measuring needs nothing more than the above. To have the Chat tab design a part 
    Click the STL link under the answer to check it in the 3D view, then open the STL in your slicer (Cura and the like).
 
 If *build CAD files* is greyed out, step 2 has not been run in this copy; if Chat says it needs Claude Code, step 3 is
-missing. Restart the server after either. HEIC photos (iPhone) are read on a Mac only; on other systems convert them to
-JPG first.
+missing. Restart the server after either. HEIC photos (iPhone) in a job or folder are converted
+by the Mac; opened through **Choose files…** in a browser that cannot read them, the app asks once and then decodes them
+in the browser. In a job on Windows or Linux, convert them to JPG first.
 
 The **Sample** button opens a 60 x 40 x 10 mm plate with a 12 mm hole for trying the tools.
 
@@ -247,3 +248,5 @@ Any measurement can be given a name in the box under it; named measurements go i
 
 Built on [three.js](https://threejs.org), [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) and
 [occt-import-js](https://github.com/kovacsv/occt-import-js) (OpenCascade). MIT licensed.
+HEIC photos are decoded by [libheif-js](https://github.com/catdad-experiments/libheif-js) (libheif, LGPL-3.0),
+loaded unchanged as its own file and only when a HEIC photo needs it.

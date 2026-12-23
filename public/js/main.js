@@ -980,7 +980,7 @@ async function loadBuffer(name, buffer) {
       await openImage(name, buffer);
       return true;
     } catch (e) {
-      toast(`Could not open ${name}: this picture format is not readable`);
+      toast(e?.heic ? `Could not open ${name}: ${e.message}` : `Could not open ${name}: this picture format is not readable`);
       return false;
     } finally {
       busy(false);
@@ -1116,17 +1116,80 @@ $('#align').addEventListener('click', (e) => {
 window.addEventListener('caliper-mode', () => { updateHint(); invalidate(); });
 for (const [sel, fn] of Object.entries(toggles)) $(sel).addEventListener('click', fn);
 
-$('#open-btn').addEventListener('click', () => $('#file-input').click());
-$('#file-input').addEventListener('change', async (e) => {
-  const f = e.target.files[0];
-  e.target.value = '';
+// Files chosen, dropped or read from a chosen folder: one opens straight away, several become a list to click through.
+// They stay in this browser tab; nothing is uploaded.
+const OPENABLE = /\.(stl|step|stp|iges|igs|brep|png|jpe?g|webp|gif|bmp|heic|heif)$/i;
+let picked = [], pickedAt = -1;
+function showPicked() {
+  const box = $('#picked-box');
+  box.hidden = picked.length < 2;
+  $('#picked-n').textContent = picked.length;
+  $('#picked').innerHTML = picked.map((f, i) => `<li class="file${i === pickedAt ? ' current' : ''}" data-i="${i}" title="${esc(f.webkitRelativePath || f.name)}"><span class="nm">${esc(f.name)}</span><span class="sz">${fmtSize(f.size)}</span></li>`).join('');
+}
+async function openPicked(i) {
+  const f = picked[i];
   if (!f) return;
   if (await loadBuffer(f.name, await f.arrayBuffer())) {
+    pickedAt = i;
     currentPath = null;
     history.replaceState(null, '', location.pathname);
     markCurrent();
+    showPicked();
   }
+}
+async function takeFiles(list) {
+  const all = [...list], files = all.filter((f) => OPENABLE.test(f.name) && !f.name.startsWith('.'));
+  if (!files.length) { if (all.length) toast(all.length === 1 ? `${all[0].name} is not a model or picture this app opens` : 'No models or pictures among those files'); return; }
+  files.sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, undefined, { numeric: true }));
+  picked = files;
+  pickedAt = -1;
+  showPicked();
+  await openPicked(0);
+}
+/** Everything dropped: files, and the files inside dropped folders. */
+async function droppedFiles(dt) {
+  const entries = [...(dt.items || [])].map((it) => it.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.some((en) => en.isDirectory)) return [...(dt.files || [])];
+  const out = [];
+  const walk = async (en) => {
+    if (en.isFile) out.push(await new Promise((ok, no) => en.file(ok, no)));
+    else if (en.isDirectory) {
+      const rd = en.createReader();
+      for (;;) {
+        const part = await new Promise((ok, no) => rd.readEntries(ok, no));
+        if (!part.length) break;
+        for (const c of part) await walk(c);
+      }
+    }
+  };
+  for (const en of entries) await walk(en).catch(() => {});
+  return out;
+}
+$('#open-btn').addEventListener('click', () => $('#file-input').click());
+/** Every file under a folder the user picked. Chrome asks to "view" the folder; where that is missing the plain folder input is used. */
+async function folderFiles(dir, out = []) {
+  for await (const h of dir.values()) {
+    if (h.kind === 'file') out.push(await h.getFile());
+    else if (!h.name.startsWith('.') && h.name !== 'node_modules') await folderFiles(h, out);
+  }
+  return out;
+}
+$('#folder-btn').addEventListener('click', async () => {
+  if (!window.showDirectoryPicker) return $('#folder-input').click();
+  let dir;
+  try { dir = await window.showDirectoryPicker(); } catch (e) { if (e?.name !== 'AbortError') $('#folder-input').click(); return; }
+  busy('Reading the folder…');
+  let files = [];
+  try { files = await folderFiles(dir); } catch { toast('Could not read that folder'); } finally { busy(false); }
+  if (files.length) await takeFiles(files); else toast('No models or pictures in that folder');
 });
+for (const id of ['#file-input', '#folder-input']) $(id).addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  await takeFiles(files);
+});
+$('#picked').addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) openPicked(+li.dataset.i); });
+$('#picked-clear').addEventListener('click', () => { picked = []; pickedAt = -1; showPicked(); });
 $('#path-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const v = $('#path-input').value.trim().replace(/^["']|["']$/g, '');
@@ -1294,13 +1357,7 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   dragDepth = 0;
   viewport.classList.remove('dragover');
-  const f = e.dataTransfer?.files?.[0];
-  if (!f) return;
-  if (await loadBuffer(f.name, await f.arrayBuffer())) {
-    currentPath = null;
-    history.replaceState(null, '', location.pathname);
-    markCurrent();
-  }
+  if (e.dataTransfer) await takeFiles(await droppedFiles(e.dataTransfer));
 });
 
 // ------------------------------------------------- hand-off: holes, brief, saved work

@@ -89,15 +89,18 @@
     <section class="no-job">
       <h2>Open</h2>
       <div class="row">
-        <button id="open-btn" class="primary">Choose file…</button>
+        <button id="open-btn" class="primary" title="Pick one file, or several at once: hold Shift or ⌘/Ctrl while clicking. Several become a list you can click through">Choose files…</button>
+        <button id="folder-btn" title="Pick a folder: every model and picture in it is listed, to click through. The files stay on your computer">Folder…</button>
         <button id="sample-btn" title="Open a small example part: a 60 x 40 x 10 mm plate with a 12 mm hole">Sample</button>
-        <input id="file-input" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep,.png,.jpg,.jpeg,.webp,.gif,.bmp,.heic,.heif" hidden>
+        <input id="file-input" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep,.png,.jpg,.jpeg,.webp,.gif,.bmp,.heic,.heif" multiple hidden>
+        <input id="folder-input" type="file" webkitdirectory multiple hidden>
       </div>
       <form id="path-form" class="row">
         <input id="path-input" type="text" spellcheck="false" autocomplete="off" placeholder="Paste a file or folder path" aria-label="File or folder path">
         <button type="submit" title="Go">Go</button>
       </form>
-      <p id="static-note" class="muted">Files open in your browser and are never uploaded. Use Choose file, drop a file on the view, or paste a picture.</p>
+      <p id="static-note" class="muted">Files open in your browser and are never uploaded. Choose files or a folder, drop them on the view, or paste a picture.</p>
+      <div id="picked-box" hidden><h3>Files you chose <span id="picked-n" class="muted"></span><button id="picked-clear" class="mini" title="Clear this list. The files themselves are not touched">×</button></h3><ul id="picked" class="files" aria-label="Files you chose"></ul></div>
       <button id="job-start" class="wide" hidden title="Work through all the photos in this folder as one job: tag them to parts, add sizes, and build a package for an AI to design from"></button>
       <div id="crumbs"></div>
       <ul id="files" aria-label="Files"></ul>
@@ -411,7 +414,8 @@
       <ul>
         <li><b>File list</b> (left): click a folder to enter it, a file to open it. <code>..</code> goes up. Click a part of the path above the list to jump there.</li>
         <li><b>Path box</b>: paste a file or folder path and press Enter. <code>~</code> works for your home folder.</li>
-        <li><b>Choose file…</b>, or <b>drag a file</b> onto the view.</li>
+        <li><b>Choose files…</b>, or <b>drag files</b> onto the view. Pick or drop several at once (or a folder) and they become a list to click through.</li>
+        <li><b>HEIC photos</b> (iPhone): where the browser cannot read them, the app asks once whether to load a decoder (about 2 MB). The photo is converted in your browser and not uploaded.</li>
         <li><b>Paste</b> (⌘V / Ctrl+V) a screenshot or copied picture to open it in 2D.</li>
         <li>From the terminal: <code>node server.js ~/path/to/part.step</code> opens a file directly.</li>
         <li>Models: STL, STEP (.step .stp), IGES, BREP. Pictures: PNG, JPG, WebP, GIF, BMP.</li>

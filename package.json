@@ -11,6 +11,7 @@
     "cad-engine": "node scripts/get-openscad.mjs"
   },
   "dependencies": {
+    "libheif-js": "^1.23.7",
     "occt-import-js": "^0.0.23",
     "three": "^0.187.0",
     "three-mesh-bvh": "^0.10.1"
