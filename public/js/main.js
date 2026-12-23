@@ -1659,6 +1659,7 @@ const ready = (async () => {
     if (local) cfg = await r.json();
   } catch {}
   document.body.classList.toggle('hosted', !local);
+  document.body.classList.toggle('no-fs', !window.showDirectoryPicker); // a job online needs a browser that can be given a folder
   if (!local) return;
   const file = new URLSearchParams(location.search).get('file');
   const jobDir = new URLSearchParams(location.search).get('job');

@@ -109,7 +109,10 @@ async function checkStatus() {
   const gate = $('#chat-gate');
   const ok = status.installed && status.loggedIn;
   gate.hidden = ok;
-  $('#chat-form').hidden = !ok;
+  const online = document.body.classList.contains('hosted'); // no chat there: the form stays in view, greyed out, under a note that says why
+  $('#chat-form').hidden = !ok && !online;
+  for (const el of document.querySelectorAll('#chat-form textarea, #chat-form button, #chat-empty button, #chat .row.foot select')) el.disabled = online;
+  if (online) $('#chat-input').placeholder = 'Read only online: the chat needs the app on your computer';
   if (!ok) {
     $('#chat-gate-text').textContent = status.installed
       ? 'Sign in with your Claude account to chat about this job here. It uses your own Claude subscription.'

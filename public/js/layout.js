@@ -908,6 +908,7 @@ $('#lay-meas').addEventListener('pointerover', (e) => {
 });
 $('#lay-meas').addEventListener('pointerleave', () => { if (hoverPair >= 0 || hoverNear >= 0) { hoverPair = hoverNear = -1; drawMeasures(); } hoverTo([]); });
 $('#lay-chat').addEventListener('click', () => host.chat());
+$('#lay-local').addEventListener('click', (e) => { if (e.target.closest('[data-go=chat]')) host.chat(); });
 $('#lay-file').addEventListener('change', (e) => { addFiles(e.target.files, linkTo); linkTo = null; e.target.value = ''; });
 $('#lay-all').addEventListener('click', () => { solo = null; setXray(false); for (const it of items()) { it.hidden = false; it.ghost = false; } commit(); queueFit(true); apply(); list(); });
 function setXray(on) {

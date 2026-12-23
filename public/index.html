@@ -100,6 +100,7 @@
         <button type="submit" title="Go">Go</button>
       </form>
       <p id="static-note" class="muted">Files open in your browser and are never uploaded. Choose files, drop them on the view, or paste a picture. <b>Folder…</b> opens a whole folder to work in, and a job can be started and saved there.</p>
+      <p id="local-line" class="local-line">Online version: the chat that designs and builds parts is read only here<span class="no-fs">, and jobs need Chrome or Edge</span>. <a href="https://github.com/pantalok/caliper3d#install-for-the-photo-to-stl-workflow-chat-and-cad" target="_blank" rel="noopener">Run it on your computer ▸</a></p>
       <div id="picked-box" hidden><h3>Files you chose <span id="picked-n" class="muted"></span><button id="picked-clear" class="mini" title="Clear this list. The files themselves are not touched">×</button></h3><ul id="picked" class="files" aria-label="Files you chose"></ul></div>
       <button id="job-start" class="wide" hidden title="Work through all the photos in this folder as one job: tag them to parts, add sizes, and build a package for an AI to design from"></button>
       <div id="crumbs"></div>
@@ -178,6 +179,17 @@
     </div>
     <div id="chat" class="only-job" hidden>
       <div class="page">
+        <div id="chat-local" class="local-note" role="note">
+          <strong>The chat is read only in the online version</strong>
+          <span>Designing a part and building its STL runs a program on your own computer, so it cannot run on this web page. Everything else in this job works here and is saved in your folder. To use the chat, run Caliper3D on your computer and open this same folder with it:</span>
+          <ol>
+            <li>Install <b>Node.js</b> 20 or newer from nodejs.org.</li>
+            <li>In a terminal: <code>git clone https://github.com/pantalok/caliper3d.git</code>, then <code>cd caliper3d</code>, <code>npm install</code> and <code>npm run cad-engine</code>.</li>
+            <li>Install <b>Claude Code</b> from claude.com/claude-code and sign in.</li>
+            <li>Start it on your job folder: <code>node server.js ~/path/to/this-folder</code></li>
+          </ol>
+          <a href="https://github.com/pantalok/caliper3d#install-for-the-photo-to-stl-workflow-chat-and-cad" target="_blank" rel="noopener">Download and full setup guide ▸</a>
+        </div>
         <div id="chat-log" aria-live="polite"></div>
         <div id="chat-empty"><strong>Ask about this job</strong><span class="muted">Claude reads your brief, sizes and photos as they are now.</span><div class="row"><button data-q>What is still missing before this can be designed?</button><button data-q>Check my connections and sizes for mistakes</button><button data-q>What should I measure next, and how?</button></div></div>
         <div id="chat-gate" hidden><span id="chat-gate-text"></span><button id="chat-login" class="primary">Sign in to Claude</button></div>
@@ -210,6 +222,7 @@
         </details>
         <span class="spacer"></span>
         <div id="lay-where"></div>
+        <p id="lay-local" class="local-line">Designing a part with the chat is read only online. <a data-go="chat">How to run it on your computer ▸</a></p>
         <button id="lay-chat" class="wide" title="Open the chat next to the layout and ask for a box, a mount or a change. It sees the parts where you put them">Ask the chat to design a part…</button>
       </div>
       <button class="lay-grip" data-fold="side" aria-label="Hide or show the part list"></button>

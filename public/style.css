@@ -816,3 +816,15 @@ body:not(.hosted) #folder-btn { display: none; }
 #picked { max-height: 46vh; overflow: auto; }
 
 #picked { list-style: none; margin: 0 -12px; padding: 0; }
+/* online version: what only works in the installed app is greyed out, with a note saying how to get it */
+.local-note, .local-line { display: none; }
+body.hosted .local-note { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--accent); border-left-width: 4px; border-radius: 8px; background: #2c2510; font-size: 13px; line-height: 1.45; user-select: text; -webkit-user-select: text; }
+.local-note strong { color: var(--accent); }
+.local-note ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.local-note code { font: 12px var(--mono); padding: 1px 5px; border-radius: 4px; background: #12161c; }
+.local-note a, .local-line a { color: var(--accent); cursor: pointer; text-decoration: underline; }
+body.hosted .local-line { display: block; margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+body.hosted:not(.no-fs) .local-line .no-fs { display: none; }
+body.hosted #chat-gate { display: none; }
+body.hosted #chat-empty, body.hosted #chat-form, body.hosted #chat .row.foot, body.hosted #lay-chat, body.hosted #lay-where > div + div { opacity: .4; pointer-events: none; filter: grayscale(1); }
+body.hosted #job-view button[data-v=chat] { color: var(--muted); font-style: italic; }
