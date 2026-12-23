@@ -521,6 +521,7 @@ export async function openImage(name, buffer, opts = {}) {
     if (!isHeic(name, buffer)) throw e;
     img = await heicBitmap(name, buffer); // asks before it fetches the decoder
   }
+  document.body.classList.add('has-pic'); // the picture tools and panels only show once there is a picture
   state.src = img;
   state.rot = 0;
   state.crop = null;

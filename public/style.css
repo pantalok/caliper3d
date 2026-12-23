@@ -835,7 +835,26 @@ aside section.fold > h2::before { content: '\25BE'; display: inline-block; width
 aside section.fold.shut > h2::before { content: '\25B8'; }
 aside section.fold:not(.shut) > h2 { margin-bottom: 8px; }
 aside section.fold.shut > :not(h2), aside section.fold.shut > h2 .h-actions { display: none; }
-body:not(.has-model) #right section.fold { display: none; }
+body:not(.has-model) #right section.fold.only-3d { display: none; }
 aside section.fold > h2 { justify-content: flex-start; gap: 2px; }
 aside section.fold > h2 .h-actions { margin-left: auto; }
 aside section.fold.shut { padding-top: 9px; padding-bottom: 9px; }
+
+/* ---- only what applies to the stage the user is at */
+/* nothing open yet: no tools, no bars and no empty right-hand panel; the view has the room */
+body.mode-3d:not(.has-model):not(.has-job) :is(#tools, #topbar .group.only-3d, #display, #right),
+body.mode-2d:not(.has-pic):not(.has-job) :is(#tools2d, #right) { display: none !important; }
+body.mode-3d:not(.has-model):not(.has-job) #app,
+body.mode-2d:not(.has-pic):not(.has-job) #app,
+body.has-job.mode-2d.asm #app { grid-template-columns: 264px minmax(0, 1fr) 0; }
+/* in a job, Notes, Assembly and Chat have nothing for the right-hand panel */
+body.has-job.mode-2d.asm #right { display: none; }
+body.lay.fold-job #app { grid-template-columns: 0 minmax(0, 1fr) 0; }
+/* a job has its own tabs: the 3D model / 2D picture switch is for single files */
+body.has-job #mode { display: none; }
+/* the package for another AI is one way out of a job, not the main one */
+#job-build { background: none; border-color: var(--line); color: var(--text); font-weight: 400; }
+#job-build:hover { background: var(--panel-2); }
+/* a model opened from a job is measured like any other: both side panels are back, whatever the job tab had folded */
+body.has-job.mode-3d #app { grid-template-columns: 264px minmax(0, 1fr) 300px; }
+body.has-job.mode-3d #left, body.has-job.mode-3d #right { display: flex; }

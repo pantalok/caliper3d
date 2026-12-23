@@ -40,6 +40,7 @@ chat, so nothing is entered twice.
 | 10 | Online and local: choose several files or a folder at once; HEIC photos decoded in the browser after asking once | done | `layout-save-15-files-heic` |
 | 11 | Online jobs in Chrome and Edge: a picked folder stands in for the local server (browse, start a job, save, 3D layout); chat stays local | done | `layout-save-16-online-jobs` |
 | 12 | Online version: the chat and what depends on it are greyed out, with a note and quick setup for running it locally | done | `layout-save-17-online-notes` |
+| 13 | Only what applies at each stage: tools, bars and side panels wait for a file; a job hides the single-file switch and the empty right panel; extras fold | done | `layout-save-18-fold-right`, `layout-save-19-stages` |
 
 ## Ideas kept for later
 
