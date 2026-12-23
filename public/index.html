@@ -283,8 +283,8 @@
       <ul id="mlist" class="mlist"></ul>
       <p id="mlist-empty" class="muted">Pick a tool above, then click on the model. Clicks snap to corners and sharp edges.</p>
     </section>
-    <section class="only-3d" id="steps">
-      <h2>Brief for a box or add-on <span class="h-actions"><button id="steps-help" title="Open the step-by-step guide">How?</button></span></h2>
+    <section class="only-3d fold shut" id="steps" data-fold="brief">
+      <h2 title="For one part on its own: set its zero point, find its holes, mark its ports and write what you want, then export that as text and pictures for an AI to design a box or add-on around it. Click to open or close">Brief for a box or add-on <span class="h-actions"><button id="steps-help" title="Open the step-by-step guide">How?</button></span></h2>
       <ol class="steps">
         <li><b>Set the zero point</b>
           <div class="row"><button id="origin-min" title="Use the lowest left-front corner of the part as 0, 0, 0">Use part corner</button><button data-tool="origin" title="Click a point on the part to be 0, 0, 0 (N)">Pick a point</button><button id="origin-reset" title="Back to the file's own zero">Reset</button></div></li>
@@ -299,8 +299,8 @@
           <div class="row"><button id="brief3d" class="primary" title="All sizes, holes, openings, named measurements and notes as text to paste to an AI">Brief for AI…</button><button id="view-sheet" title="One picture with top, front, right, bottom, back and left views and overall sizes">Save 6 views</button><button id="view-png" title="Save just the current view with its dimensions">This view</button></div></li>
       </ol>
     </section>
-    <section class="only-3d">
-      <h2>Section cut</h2>
+    <section class="only-3d fold shut" data-fold="cut">
+      <h2 title="Cut the part open along a flat plane to look inside. Click to open or close">Section cut</h2>
       <div class="row">
         <label class="check"><input id="clip-on" type="checkbox"> On</label>
         <div class="seg" id="clip-axis">
@@ -311,8 +311,8 @@
       <input id="clip-pos" type="range" min="0" max="1000" value="500" aria-label="Section position">
       <div id="clip-read" class="muted mono"></div>
     </section>
-    <section class="only-3d">
-      <h2>Units</h2>
+    <section class="only-3d fold shut" data-fold="units">
+      <h2 title="The unit the file is in, the unit shown and the number of decimals. Click to open or close">Units</h2>
       <div class="row">
         <label>File is in
           <select id="unit-model"><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">inch</option></select>

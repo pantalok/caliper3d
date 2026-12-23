@@ -828,3 +828,14 @@ body.hosted:not(.no-fs) .local-line .no-fs { display: none; }
 body.hosted #chat-gate { display: none; }
 body.hosted #chat-empty, body.hosted #chat-form, body.hosted #chat .row.foot, body.hosted #lay-chat, body.hosted #lay-where > div + div { opacity: .4; pointer-events: none; filter: grayscale(1); }
 body.hosted #job-view button[data-v=chat] { color: var(--muted); font-style: italic; }
+
+/* right-hand panel of the 3D model view: the extras stay folded until wanted, and wait for a model */
+aside section.fold > h2 { cursor: pointer; margin-bottom: 0; }
+aside section.fold > h2::before { content: '\25BE'; display: inline-block; width: 14px; color: var(--muted); }
+aside section.fold.shut > h2::before { content: '\25B8'; }
+aside section.fold:not(.shut) > h2 { margin-bottom: 8px; }
+aside section.fold.shut > :not(h2), aside section.fold.shut > h2 .h-actions { display: none; }
+body:not(.has-model) #right section.fold { display: none; }
+aside section.fold > h2 { justify-content: flex-start; gap: 2px; }
+aside section.fold > h2 .h-actions { margin-left: auto; }
+aside section.fold.shut { padding-top: 9px; padding-bottom: 9px; }

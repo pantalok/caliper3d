@@ -184,6 +184,7 @@ function setModel({ positions, normals, index, colors, name, kind, bytes, parts 
   }
   $('#unit-model').disabled = !!CAD_EXT[kind.toLowerCase()];
   $('#empty').hidden = true;
+  document.body.classList.add('has-model'); // the brief, section cut and units only mean something with a part open
   clip.on = false; // a new part always opens whole
   $('#clip-on').checked = false;
   applyDisplay();
@@ -1005,6 +1006,7 @@ async function loadBuffer(name, buffer) {
     setMode('3d');
     setModel({ ...data, name, kind: ext.toUpperCase(), bytes });
     restoreSession();
+    showBriefIfUsed();
     updateHint();
     return true;
   } catch (e) {
@@ -1634,6 +1636,20 @@ $('#brief3d').addEventListener('click', () => {
   if (!model) return toast('Open a model first');
   showBrief(brief3d(), `${model.name.replace(/\.[^.]+$/, '')}-brief.md`, saveViewSheet);
 });
+
+// The extras of the right-hand panel stay folded until wanted; which ones are open is kept.
+let folds = {};
+try { folds = JSON.parse(localStorage.getItem('caliper-right')) || {}; } catch { /* first run */ }
+for (const sec of $$('#right section.fold')) {
+  sec.classList.toggle('shut', !folds[sec.dataset.fold]);
+  sec.querySelector('h2').addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    folds[sec.dataset.fold] = sec.classList.toggle('shut') === false;
+    try { localStorage.setItem('caliper-right', JSON.stringify(folds)); } catch { /* not kept */ }
+  });
+}
+/** Work already done for the brief (holes found, notes written) is shown, not hidden behind a fold. */
+function showBriefIfUsed() { if (holeGroups.length || $('#notes3d').value.trim()) $('#steps').classList.remove('shut'); }
 
 // ---------------------------------------------------------------------- boot
 resize();
